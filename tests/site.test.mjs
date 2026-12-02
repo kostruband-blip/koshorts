@@ -441,3 +441,158 @@ test('Accessibility audit (axe-core) passes with zero violations across all 5 HT
     );
   }
 });
+
+const trialCode = fs.readFileSync(path.join(ROOT, 'assets/free-trial.js'), 'utf8');
+
+function bootTrial(handler, { savedJob = '' } = {}) {
+  const dom = bootPage('index.html', { languages: ['en-US'] });
+  const { window } = dom;
+  const timers = new Map();
+  let nextTimer = 0;
+  const requests = [];
+  window.setTimeout = (fn, ms) => { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; };
+  window.clearTimeout = (id) => timers.delete(id);
+  window.fetch = async (url, options) => {
+    requests.push({ url, options });
+    const result = await handler(url, options);
+    return { ok: (result.http || 200) < 400, json: async () => result.data };
+  };
+  if (savedJob) window.sessionStorage.setItem('koshorts-web-job', savedJob);
+  window.eval(trialCode);
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  return {
+    window, requests, timers, flush,
+    submit: async (url = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ') => {
+      window.document.getElementById('trial-url').value = url;
+      window.document.getElementById('trial-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+      await flush();
+    },
+    tick: async () => {
+      const timer = [...timers].find(([, value]) => value.ms === 5000);
+      assert.ok(timer, 'a five-second polling timer must exist');
+      timers.delete(timer[0]);
+      await timer[1].fn();
+      await flush();
+    }
+  };
+}
+
+const trialConfig = { ok: true, turnstile_site: '', clips: 2, max_min: 20, ip_limit: 2, queue_active: 0 };
+
+test('Free trial uses the exact same-origin rewrites and permits Turnstile in CSP', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  assert.deepEqual(config.rewrites, [
+    { source: '/webapi/:path*', destination: 'http://92.5.17.199:8091/api/web/:path*' },
+    { source: '/api/web/:path*', destination: 'http://92.5.17.199:8091/api/web/:path*' }
+  ]);
+  const csp = config.headers[0].headers.find((h) => h.key === 'Content-Security-Policy').value;
+  for (const directive of ['script-src', 'frame-src', 'connect-src']) {
+    assert.ok(csp.split(';').find((part) => part.trim().startsWith(directive + ' ')).includes('https://challenges.cloudflare.com'));
+  }
+});
+
+test('Free trial submits once, shows all phases, renders safe video/download links and stops polling on done', async () => {
+  let step = 0;
+  const phases = ['download', 'asr', 'plan', 'render'];
+  const page = bootTrial((url) => {
+    if (url === '/webapi/config') return { data: trialConfig };
+    if (url === '/webapi/submit') return { data: { ok: true, jid: 'webABC123', position: 2 } };
+    assert.equal(url, '/webapi/status/webABC123');
+    if (step < phases.length) return { data: { ok: true, status: 'running', phase: phases[step++], detail: 'Backend detail', eta: 1 } };
+    return { data: { ok: true, status: 'done', clips: [
+      { i: 1, title: '<script>not markup</script>', url: '/api/web/file/one.mp4' },
+      { i: 2, title: 'Second', url: '/api/web/file/two.mp4' }
+    ] } };
+  });
+  await page.flush();
+  await page.submit();
+  const post = page.requests.find((r) => r.url === '/webapi/submit');
+  assert.deepEqual(JSON.parse(post.options.body), { url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', turnstile_token: '', website: '' });
+  await page.submit();
+  assert.equal(page.requests.filter((r) => r.url === '/webapi/submit').length, 1);
+  for (const phase of phases) {
+    await page.tick();
+    const doc = page.window.document;
+    assert.equal(doc.querySelector('[aria-current="step"]').getAttribute('data-phase'), phase);
+    assert.equal(doc.getElementById('trial-detail').textContent, 'Backend detail');
+    assert.equal(doc.getElementById('trial-eta').textContent, 'ETA: 1');
+  }
+  await page.tick();
+  const doc = page.window.document;
+  assert.equal(doc.querySelectorAll('#trial-results video[controls]').length, 2);
+  assert.equal(doc.querySelectorAll('#trial-results a[download]').length, 2);
+  assert.equal(doc.querySelector('#trial-results video').getAttribute('src'), '/api/web/file/one.mp4');
+  assert.equal(doc.querySelector('#trial-results a').getAttribute('href'), '/api/web/file/one.mp4');
+  assert.equal(doc.querySelector('#trial-results h3').textContent, '<script>not markup</script>');
+  assert.equal(doc.querySelectorAll('#trial-results script').length, 0);
+  assert.equal(doc.getElementById('trial-bot').hidden, false);
+  assert.equal(page.window.sessionStorage.getItem('koshorts-web-job'), null);
+  assert.equal(page.timers.size, 0);
+  doc.querySelector('[data-lang="uk"]').click();
+  await page.flush();
+  assert.equal(doc.querySelector('#trial-results a').textContent, 'Завантажити MP4');
+});
+
+for (const http of [400, 403, 429, 503]) {
+  test(`Free trial displays backend detail for HTTP ${http}, exposes retry and keeps the honeypot empty`, async () => {
+    const page = bootTrial((url) => url === '/webapi/config'
+      ? { data: trialConfig }
+      : { http, data: { detail: `Server message ${http}` } });
+    await page.flush();
+    await page.submit('https://example.com/not-youtube');
+    assert.equal(page.window.document.getElementById('trial-detail').textContent, `Server message ${http}`);
+    assert.equal(page.window.document.getElementById('trial-retry').hidden, false);
+    assert.equal(page.timers.size, 0);
+    const trap = page.window.document.querySelector('[name="website"]');
+    assert.equal(trap.tabIndex, -1);
+    assert.equal(trap.autocomplete, 'off');
+    assert.equal(trap.parentElement.hidden, true);
+    page.window.document.getElementById('trial-retry').click();
+    await page.flush();
+    trap.value = 'spam';
+    await page.submit();
+    assert.equal(page.requests.filter((r) => r.url === '/webapi/submit').length, 1);
+  });
+}
+
+test('Free trial resumes a saved job and stops on backend error', async () => {
+  const page = bootTrial(() => ({ data: { ok: true, status: 'error', detail: 'Video unavailable', error: 'download' } }), { savedJob: 'webSAVED' });
+  await page.flush();
+  assert.equal(page.requests[0].url, '/webapi/status/webSAVED');
+  assert.equal(page.window.document.getElementById('trial-detail').textContent, 'Video unavailable');
+  assert.equal(page.timers.size, 0);
+  assert.equal(page.window.sessionStorage.getItem('koshorts-web-job'), null);
+});
+
+test('Free trial rejects unsafe clip URLs', async () => {
+  const page = bootTrial(() => ({ data: { ok: true, status: 'done', clips: [{ title: 'Unsafe', url: 'javascript:alert(1)' }] } }), { savedJob: 'webSAVED' });
+  await page.flush();
+  assert.equal(page.window.document.querySelectorAll('#trial-results a').length, 0);
+  assert.equal(page.window.document.getElementById('trial-retry').hidden, false);
+});
+
+test('Free trial mounts Turnstile only when configured, requires its token and submits it', async () => {
+  const page = bootTrial((url) => url === '/webapi/config'
+    ? { data: { ...trialConfig, turnstile_site: 'test-site-key' } }
+    : { data: { ok: true, jid: 'webCAPTCHA', position: 1 } });
+  await page.flush();
+  const script = page.window.document.querySelector('script[src^="https://challenges.cloudflare.com/"]');
+  assert.ok(script);
+  let callbacks;
+  let resets = 0;
+  page.window.turnstile = {
+    render: (container, options) => { assert.equal(options.sitekey, 'test-site-key'); callbacks = options; return 'widget'; },
+    reset: () => { resets += 1; }, remove: () => {}
+  };
+  script.dispatchEvent(new page.window.Event('load'));
+  await page.flush();
+  assert.equal(page.window.document.getElementById('trial-submit').disabled, true);
+  callbacks.callback('valid-token');
+  assert.equal(page.window.document.getElementById('trial-submit').disabled, false);
+  callbacks['expired-callback']();
+  assert.equal(page.window.document.getElementById('trial-submit').disabled, true);
+  callbacks.callback('fresh-token');
+  await page.submit();
+  assert.equal(JSON.parse(page.requests.find((r) => r.url === '/webapi/submit').options.body).turnstile_token, 'fresh-token');
+  assert.equal(resets, 1);
+});

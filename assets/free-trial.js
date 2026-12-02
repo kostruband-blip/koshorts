@@ -1,0 +1,262 @@
+(function () {
+  'use strict';
+  var form = document.getElementById('trial-form');
+  if (!form) return;
+
+  var el = function (id) { return document.getElementById('trial-' + id); };
+  var mode = 'loading';
+  var config = null;
+  var token = '';
+  var widget = null;
+  var captchaScript = null;
+  var jid = '';
+  var position = 0;
+  var phase = '';
+  var detail = '';
+  var eta = null;
+  var timer = null;
+  var failures = 0;
+  var paused = false;
+  var storageKey = 'koshorts-web-job';
+  var phases = ['download', 'asr', 'plan', 'render'];
+
+  function t(key, n) {
+    var lang = document.documentElement.lang;
+    var dict = globalThis.KOSHORTS_I18N[lang] || globalThis.KOSHORTS_I18N.ru;
+    return (dict['trial_' + key] || '').replace('{n}', String(n == null ? '' : n));
+  }
+
+  function remember(value) {
+    try {
+      if (value) sessionStorage.setItem(storageKey, value);
+      else sessionStorage.removeItem(storageKey);
+    } catch (ignore) {}
+  }
+
+  function render() {
+    var active = mode === 'queued' || mode === 'running' || mode === 'reconnecting';
+    form.hidden = active || mode === 'done' || Boolean(jid);
+    el('submit').disabled = !config || mode !== 'idle' || Boolean(config.turnstile_site && !token);
+    el('url').disabled = mode === 'submitting';
+    el('progress').hidden = !active;
+    el('retry').hidden = mode !== 'error';
+    el('results').hidden = mode !== 'done';
+    el('bot').hidden = mode !== 'done';
+    el('state').textContent = mode === 'idle' ? '' : t(mode, position);
+    el('detail').textContent = detail;
+    el('eta').textContent = eta == null ? '' : t('eta', eta);
+    el('state').classList.toggle('trial-error', mode === 'error');
+    var current = phases.indexOf(phase);
+    document.querySelectorAll('[data-phase]').forEach(function (step, i) {
+      step.classList.toggle('is-complete', current > i);
+      if (current === i) step.setAttribute('aria-current', 'step');
+      else step.removeAttribute('aria-current');
+    });
+    el('results').querySelectorAll('[data-trial-save]').forEach(function (link) {
+      link.textContent = t('save');
+    });
+    el('results').querySelectorAll('[data-trial-fallback]').forEach(function (title) {
+      title.textContent = t('clip', title.getAttribute('data-trial-fallback'));
+    });
+  }
+
+  function fail(message) {
+    clearTimeout(timer);
+    mode = 'error';
+    detail = message;
+    eta = null;
+    render();
+  }
+
+  async function request(path, options) {
+    var controller = new AbortController();
+    var timeout = setTimeout(function () { controller.abort(); }, 20000);
+    try {
+      var response = await fetch('/webapi/' + path, Object.assign({
+        cache: 'no-store', signal: controller.signal, credentials: 'same-origin'
+      }, options));
+      var data = await response.json();
+      if (!response.ok || !data || data.ok !== true) {
+        var error = new Error(data && typeof data.detail === 'string' ? data.detail : t('invalid'));
+        error.fromServer = true;
+        throw error;
+      }
+      return data;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function resetCaptcha() {
+    token = '';
+    if (widget !== null && window.turnstile) window.turnstile.reset(widget);
+  }
+
+  function loadCaptcha(sitekey) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var timeout = setTimeout(function () { finish(new Error(t('captcha_error'))); }, 20000);
+      function finish(error) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        if (error) reject(error);
+        else resolve();
+      }
+      function mount() {
+        if (settled) return;
+        try {
+          if (widget !== null) window.turnstile.remove(widget);
+          widget = window.turnstile.render(el('captcha'), {
+            sitekey: sitekey, theme: 'dark', size: 'flexible',
+            callback: function (value) { token = value; render(); },
+            'expired-callback': function () { token = ''; render(); },
+            'error-callback': function () {
+              token = '';
+              if (mode === 'idle') fail(t('captcha_error'));
+              return true;
+            }
+          });
+          finish();
+        } catch (error) { finish(error); }
+      }
+      if (window.turnstile) { mount(); return; }
+      if (captchaScript) captchaScript.remove();
+      captchaScript = document.createElement('script');
+      captchaScript.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      captchaScript.async = true;
+      captchaScript.onload = mount;
+      captchaScript.onerror = function () { finish(new Error(t('captcha_error'))); };
+      document.head.appendChild(captchaScript);
+    });
+  }
+
+  async function loadConfig() {
+    mode = 'loading';
+    detail = '';
+    render();
+    try {
+      config = await request('config');
+      if (config.turnstile_site) await loadCaptcha(config.turnstile_site);
+      mode = 'idle';
+      render();
+    } catch (error) {
+      config = null;
+      fail(error.fromServer ? error.message : t('network'));
+    }
+  }
+
+  function showClips(clips) {
+    if (!Array.isArray(clips) || !clips.length) throw new Error('Missing clips');
+    // Never turn an arbitrary backend value into a cross-origin or script URL.
+    var safeClips = clips.map(function (clip) {
+      if (typeof clip.url !== 'string' || !clip.url.startsWith('/api/web/file/') || clip.url.includes('\\')) {
+        throw new Error('Invalid clip URL');
+      }
+      var parsed = new URL(clip.url, location.origin);
+      if (parsed.origin !== location.origin || !parsed.pathname.startsWith('/api/web/file/')) {
+        throw new Error('Invalid clip URL');
+      }
+      return clip;
+    });
+    el('results').replaceChildren();
+    safeClips.forEach(function (clip, index) {
+      var card = document.createElement('article');
+      card.className = 'trial-clip';
+      var title = document.createElement('h3');
+      if (typeof clip.title === 'string' && clip.title) title.textContent = clip.title;
+      else {
+        title.setAttribute('data-trial-fallback', String(index + 1));
+        title.textContent = t('clip', index + 1);
+      }
+      var video = document.createElement('video');
+      video.controls = true;
+      video.preload = 'metadata';
+      video.playsInline = true;
+      video.src = clip.url;
+      var link = document.createElement('a');
+      link.className = 'btn btn-primary';
+      link.href = clip.url;
+      link.setAttribute('download', '');
+      link.setAttribute('data-trial-save', '');
+      link.textContent = t('save');
+      card.append(title, video, link);
+      el('results').appendChild(card);
+    });
+  }
+
+  async function poll() {
+    if (!jid || paused) return;
+    clearTimeout(timer);
+    try {
+      var data = await request('status/' + encodeURIComponent(jid));
+      if (paused) return;
+      failures = 0;
+      if (!['queued', 'running', 'done', 'error'].includes(data.status)) {
+        remember(''); jid = ''; fail(t('invalid')); return;
+      }
+      mode = data.status;
+      phase = data.phase || '';
+      detail = typeof data.detail === 'string' ? data.detail : '';
+      eta = typeof data.eta === 'number' && Number.isFinite(data.eta) ? data.eta : null;
+      if (mode === 'done') {
+        try { showClips(data.clips); }
+        catch (error) { remember(''); jid = ''; fail(t('invalid')); return; }
+        remember(''); jid = ''; eta = null;
+      } else if (mode === 'error') {
+        remember(''); jid = '';
+        fail(detail || (typeof data.error === 'string' && data.error) || t('error'));
+        return;
+      }
+      render();
+      if (mode === 'queued' || mode === 'running') timer = setTimeout(poll, 5000);
+    } catch (error) {
+      if (paused) return;
+      if (error.fromServer) { remember(''); jid = ''; fail(error.message); return; }
+      failures += 1;
+      if (failures >= 3) { fail(t('network')); return; }
+      mode = 'reconnecting'; detail = ''; eta = null; render();
+      timer = setTimeout(poll, 5000);
+    }
+  }
+
+  form.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    if (mode !== 'idle' || !config) return;
+    // Honeypot is never populated by the application or submitted with a value.
+    if (form.elements.website.value) return;
+    if (config.turnstile_site && !token) { fail(t('captcha')); return; }
+    mode = 'submitting'; detail = ''; render();
+    try {
+      var data = await request('submit', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: el('url').value.trim(), turnstile_token: token, website: '' })
+      });
+      if (typeof data.jid !== 'string' || !/^[\w-]{1,100}$/.test(data.jid)) throw new Error('Invalid job ID');
+      jid = data.jid;
+      remember(jid);
+      position = Number.isFinite(data.position) ? data.position : 0;
+      mode = 'queued'; failures = 0; phase = ''; render();
+      timer = setTimeout(poll, 5000);
+    } catch (error) {
+      fail(error.fromServer ? error.message : t('network'));
+    } finally {
+      resetCaptcha();
+      render();
+    }
+  });
+
+  el('retry').addEventListener('click', function () {
+    if (jid) { mode = 'reconnecting'; detail = ''; failures = 0; render(); poll(); }
+    else { resetCaptcha(); loadConfig(); }
+  });
+  new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  window.addEventListener('pagehide', function () { paused = true; clearTimeout(timer); });
+  window.addEventListener('pageshow', function (event) {
+    if (event.persisted) { paused = false; if (jid) poll(); }
+  });
+
+  try { jid = sessionStorage.getItem(storageKey) || ''; } catch (ignore) {}
+  if (/^[\w-]{1,100}$/.test(jid)) { mode = 'reconnecting'; render(); poll(); }
+  else { jid = ''; loadConfig(); }
+}());

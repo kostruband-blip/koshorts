@@ -8,7 +8,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'sha256-hzi0nkIhhxaKxDdE0mccAwelwwLNsqiDgnAbuSCFP4s=' https://mc.yandex.ru https://*.mc.yandex.ru https://mc.yandex.com https://*.mc.yandex.com https://yastatic.net; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-hashes' 'sha256-TFji00OQLIf+ahKwThJ8H25NEFBxiNgwFPIuIdQHiqI='; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://i.ytimg.com https://mc.yandex.ru https://*.mc.yandex.ru https://mc.yandex.com https://*.mc.yandex.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://mc.yandex.ru https://mc.yandex.com; connect-src 'self' https://mc.yandex.ru https://*.mc.yandex.ru https://mc.yandex.com https://*.mc.yandex.com wss://mc.yandex.ru wss://*.mc.yandex.ru wss://mc.yandex.com wss://*.mc.yandex.com; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; object-src 'none'; upgrade-insecure-requests"
+          "value": "default-src 'self'; script-src 'self' 'sha256-hzi0nkIhhxaKxDdE0mccAwelwwLNsqiDgnAbuSCFP4s=' https://mc.yandex.ru https://*.mc.yandex.ru https://mc.yandex.com https://*.mc.yandex.com https://yastatic.net https://challenges.cloudflare.com; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-hashes' 'sha256-TFji00OQLIf+ahKwThJ8H25NEFBxiNgwFPIuIdQHiqI='; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://i.ytimg.com https://mc.yandex.ru https://*.mc.yandex.ru https://mc.yandex.com https://*.mc.yandex.com; frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://www.youtube.com https://mc.yandex.ru https://mc.yandex.com; connect-src 'self' https://challenges.cloudflare.com https://mc.yandex.ru https://*.mc.yandex.ru https://mc.yandex.com https://*.mc.yandex.com wss://mc.yandex.ru wss://*.mc.yandex.ru wss://mc.yandex.com wss://*.mc.yandex.com; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; object-src 'none'; upgrade-insecure-requests"
         },
         {
           "key": "X-Content-Type-Options",
@@ -36,6 +36,16 @@
           "value": "public, max-age=86400, stale-while-revalidate=604800"
         }
       ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/webapi/:path*",
+      "destination": "http://92.5.17.199:8091/api/web/:path*"
+    },
+    {
+      "source": "/api/web/:path*",
+      "destination": "http://92.5.17.199:8091/api/web/:path*"
     }
   ]
 }
