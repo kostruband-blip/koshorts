@@ -76,7 +76,7 @@
     var controller = new AbortController();
     var timeout = setTimeout(function () { controller.abort(); }, 20000);
     try {
-      var response = await fetch('/api/webproxy?p=' + encodeURIComponent(path), Object.assign({
+      var response = await fetch('/api/webproxy/c?p=' + encodeURIComponent(path), Object.assign({
         cache: 'no-store', signal: controller.signal, credentials: 'same-origin'
       }, options));
       var data = await response.json();
@@ -164,7 +164,7 @@
         throw new Error('Invalid clip URL');
       }
       var innerPath = parsed.pathname.slice('/api/web/'.length);
-      var proxyUrl = '/api/webproxy?p=' + encodeURIComponent(innerPath);
+      var proxyUrl = '/api/webproxy/c?p=' + encodeURIComponent(innerPath);
       if (parsed.search) proxyUrl += '&' + parsed.search.slice(1);
       return Object.assign({}, clip, { url: proxyUrl });
     });

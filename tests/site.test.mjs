@@ -500,9 +500,9 @@ test('Free trial submits once, shows all phases, renders safe video/download lin
   let step = 0;
   const phases = ['download', 'asr', 'plan', 'render'];
   const page = bootTrial((url) => {
-    if (url === '/api/webproxy?p=config') return { data: trialConfig };
-    if (url === '/api/webproxy?p=submit') return { data: { ok: true, jid: 'webABC123', position: 2 } };
-    assert.equal(url, '/api/webproxy?p=status%2FwebABC123');
+    if (url === '/api/webproxy/c?p=config') return { data: trialConfig };
+    if (url === '/api/webproxy/c?p=submit') return { data: { ok: true, jid: 'webABC123', position: 2 } };
+    assert.equal(url, '/api/webproxy/c?p=status%2FwebABC123');
     if (step < phases.length) return { data: { ok: true, status: 'running', phase: phases[step++], detail: 'Backend detail', eta: 1 } };
     return { data: { ok: true, status: 'done', clips: [
       { i: 1, title: '<script>not markup</script>', url: 'http://92.5.17.199:8091/api/web/file/webABC123/1?exp=123&sig=a%2Fb%2Bc%3D' },
@@ -511,10 +511,10 @@ test('Free trial submits once, shows all phases, renders safe video/download lin
   });
   await page.flush();
   await page.submit();
-  const post = page.requests.find((r) => r.url === '/api/webproxy?p=submit');
+  const post = page.requests.find((r) => r.url === '/api/webproxy/c?p=submit');
   assert.deepEqual(JSON.parse(post.options.body), { url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', turnstile_token: '', website: '' });
   await page.submit();
-  assert.equal(page.requests.filter((r) => r.url === '/api/webproxy?p=submit').length, 1);
+  assert.equal(page.requests.filter((r) => r.url === '/api/webproxy/c?p=submit').length, 1);
   for (const phase of phases) {
     await page.tick();
     const doc = page.window.document;
@@ -526,11 +526,11 @@ test('Free trial submits once, shows all phases, renders safe video/download lin
   const doc = page.window.document;
   assert.equal(doc.querySelectorAll('#trial-results video[controls]').length, 2);
   assert.equal(doc.querySelectorAll('#trial-results a[download]').length, 2);
-  assert.equal(doc.querySelector('#trial-results video').getAttribute('src'), '/api/webproxy?p=file%2FwebABC123%2F1&exp=123&sig=a%2Fb%2Bc%3D');
-  assert.equal(doc.querySelector('#trial-results a').getAttribute('href'), '/api/webproxy?p=file%2FwebABC123%2F1&exp=123&sig=a%2Fb%2Bc%3D');
+  assert.equal(doc.querySelector('#trial-results video').getAttribute('src'), '/api/webproxy/c?p=file%2FwebABC123%2F1&exp=123&sig=a%2Fb%2Bc%3D');
+  assert.equal(doc.querySelector('#trial-results a').getAttribute('href'), '/api/webproxy/c?p=file%2FwebABC123%2F1&exp=123&sig=a%2Fb%2Bc%3D');
   assert.equal(doc.querySelector('#trial-results h3').textContent, '<script>not markup</script>');
   assert.equal(doc.querySelectorAll('#trial-results script').length, 0);
-  assert.equal(doc.querySelectorAll('#trial-results a')[1].getAttribute('href'), '/api/webproxy?p=file%2Ftwo.mp4');
+  assert.equal(doc.querySelectorAll('#trial-results a')[1].getAttribute('href'), '/api/webproxy/c?p=file%2Ftwo.mp4');
   assert.equal(doc.getElementById('trial-bot').hidden, false);
   assert.equal(page.window.sessionStorage.getItem('koshorts-web-job'), null);
   assert.equal(page.timers.size, 0);
@@ -541,7 +541,7 @@ test('Free trial submits once, shows all phases, renders safe video/download lin
 
 for (const http of [400, 403, 429, 503]) {
   test(`Free trial displays backend detail for HTTP ${http}, exposes retry and keeps the honeypot empty`, async () => {
-    const page = bootTrial((url) => url === '/api/webproxy?p=config'
+    const page = bootTrial((url) => url === '/api/webproxy/c?p=config'
       ? { data: trialConfig }
       : { http, data: { detail: `Server message ${http}` } });
     await page.flush();
@@ -557,14 +557,14 @@ for (const http of [400, 403, 429, 503]) {
     await page.flush();
     trap.value = 'spam';
     await page.submit();
-    assert.equal(page.requests.filter((r) => r.url === '/api/webproxy?p=submit').length, 1);
+    assert.equal(page.requests.filter((r) => r.url === '/api/webproxy/c?p=submit').length, 1);
   });
 }
 
 test('Free trial resumes a saved job and stops on backend error', async () => {
   const page = bootTrial(() => ({ data: { ok: true, status: 'error', detail: 'Video unavailable', error: 'download' } }), { savedJob: 'webSAVED' });
   await page.flush();
-  assert.equal(page.requests[0].url, '/api/webproxy?p=status%2FwebSAVED');
+  assert.equal(page.requests[0].url, '/api/webproxy/c?p=status%2FwebSAVED');
   assert.equal(page.window.document.getElementById('trial-detail').textContent, 'Video unavailable');
   assert.equal(page.timers.size, 0);
   assert.equal(page.window.sessionStorage.getItem('koshorts-web-job'), null);
@@ -578,7 +578,7 @@ test('Free trial rejects unsafe clip URLs', async () => {
 });
 
 test('Free trial mounts Turnstile only when configured, requires its token and submits it', async () => {
-  const page = bootTrial((url) => url === '/api/webproxy?p=config'
+  const page = bootTrial((url) => url === '/api/webproxy/c?p=config'
     ? { data: { ...trialConfig, turnstile_site: 'test-site-key' } }
     : { data: { ok: true, jid: 'webCAPTCHA', position: 1 } });
   await page.flush();
@@ -599,7 +599,7 @@ test('Free trial mounts Turnstile only when configured, requires its token and s
   assert.equal(page.window.document.getElementById('trial-submit').disabled, true);
   callbacks.callback('fresh-token');
   await page.submit();
-  assert.equal(JSON.parse(page.requests.find((r) => r.url === '/api/webproxy?p=submit').options.body).turnstile_token, 'fresh-token');
+  assert.equal(JSON.parse(page.requests.find((r) => r.url === '/api/webproxy/c?p=submit').options.body).turnstile_token, 'fresh-token');
   assert.equal(resets, 1);
 });
 
@@ -611,9 +611,9 @@ const finishedTrial = { ok: true, status: 'done', clips: [
 test('Free trial tolerates five consecutive network/abort/JSON failures, retains jid and completes', async () => {
   let polls = 0;
   const page = bootTrial((url) => {
-    if (url === '/api/webproxy?p=config') return { data: trialConfig };
-    if (url === '/api/webproxy?p=submit') return { data: { ok: true, jid: 'webRESILIENT', position: 1 } };
-    assert.equal(url, '/api/webproxy?p=status%2FwebRESILIENT');
+    if (url === '/api/webproxy/c?p=config') return { data: trialConfig };
+    if (url === '/api/webproxy/c?p=submit') return { data: { ok: true, jid: 'webRESILIENT', position: 1 } };
+    assert.equal(url, '/api/webproxy/c?p=status%2FwebRESILIENT');
     polls += 1;
     if (polls === 1) return { data: { ok: true, status: 'running', phase: 'render' } };
     if (polls === 3) throw new DOMException('Timed out', 'AbortError');
@@ -685,8 +685,8 @@ for (const http of [200, 400, 429]) {
 
 test('Free trial reload automatically resumes a localStorage job mid-render and reaches done without another submit', async () => {
   const before = bootTrial((url) => {
-    if (url === '/api/webproxy?p=config') return { data: trialConfig };
-    if (url === '/api/webproxy?p=submit') return { data: { ok: true, jid: 'webRELOAD', position: 1 } };
+    if (url === '/api/webproxy/c?p=config') return { data: trialConfig };
+    if (url === '/api/webproxy/c?p=submit') return { data: { ok: true, jid: 'webRELOAD', position: 1 } };
     return { data: { ok: true, status: 'running', phase: 'render' } };
   });
   await before.flush(); await before.submit(); await before.tick();
@@ -694,7 +694,7 @@ test('Free trial reload automatically resumes a localStorage job mid-render and 
   before.window.dispatchEvent(new before.window.Event('pagehide'));
   let polls = 0;
   const after = bootTrial((url) => {
-    assert.equal(url, '/api/webproxy?p=status%2FwebRELOAD');
+    assert.equal(url, '/api/webproxy/c?p=status%2FwebRELOAD');
     polls += 1;
     return { data: polls === 1 ? { ok: true, status: 'running', phase: 'render' } : finishedTrial };
   }, { savedJob, savedStorage: 'localStorage' });
@@ -710,7 +710,7 @@ test('Free trial migrates legacy sessionStorage jobs and works with localStorage
   for (const blockLocalStorage of [false, true]) {
     const page = bootTrial(() => ({ data: { ok: true, status: 'running', phase: 'render' } }), { savedJob: 'webLEGACY', blockLocalStorage });
     await page.flush();
-    assert.equal(page.requests[0].url, '/api/webproxy?p=status%2FwebLEGACY');
+    assert.equal(page.requests[0].url, '/api/webproxy/c?p=status%2FwebLEGACY');
     assert.equal(page.window.sessionStorage.getItem('koshorts-web-job'), 'webLEGACY');
     if (!blockLocalStorage) assert.equal(page.window.localStorage.getItem('koshorts-web-job'), 'webLEGACY');
   }
@@ -746,3 +746,32 @@ for (const url of [
     assert.equal(page.window.document.getElementById('trial-retry').hidden, false);
   });
 }
+
+test('Every free-trial API and media URL has a segment after the mandatory webproxy catch-all', async () => {
+  const page = bootTrial((url) => {
+    const parsed = new URL(url, 'https://koshorts.vercel.app');
+    assert.match(parsed.pathname, /^\/api\/webproxy\/[^/]+(?:\/[^/]+)*$/);
+    assert.equal(parsed.pathname, '/api/webproxy/c');
+    const path = parsed.searchParams.get('p');
+    if (path === 'config') return { data: trialConfig };
+    if (path === 'submit') return { data: { ok: true, jid: 'webSEGMENT', position: 1 } };
+    assert.equal(path, 'status/webSEGMENT');
+    return { data: { ok: true, status: 'done', clips: [
+      { title: 'Clip', url: 'http://92.5.17.199:8091/api/web/file/webSEGMENT/1?exp=123&sig=a%2Fb%2Bc%3D' }
+    ] } };
+  });
+  await page.flush();
+  await page.submit();
+  await page.tick();
+  assert.equal(page.requests.length, 3);
+  for (const selector of ['#trial-results video', '#trial-results a[download]']) {
+    const node = page.window.document.querySelector(selector);
+    assert.ok(node);
+    const url = new URL(node.getAttribute(node.tagName === 'VIDEO' ? 'src' : 'href'), 'https://koshorts.vercel.app');
+    assert.match(url.pathname, /^\/api\/webproxy\/[^/]+(?:\/[^/]+)*$/);
+    assert.equal(url.pathname, '/api/webproxy/c');
+    assert.equal(url.searchParams.get('p'), 'file/webSEGMENT/1');
+    assert.equal(url.search, '?p=file%2FwebSEGMENT%2F1&exp=123&sig=a%2Fb%2Bc%3D');
+  }
+  assert.ok(!trialCode.includes('/api/webproxy?'), 'The client must never use the bare catch-all parent');
+});
