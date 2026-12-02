@@ -9,6 +9,11 @@ const ROOT = path.resolve(__dirname, '..');
 const checkOnly = process.argv.includes('--check');
 
 const ruHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+// Preserve the supplied counter verbatim: JSDOM otherwise moves the head's
+// noscript image into body when parsing with scripting disabled.
+const counterBlock = ruHtml.match(/<!-- Yandex\.Metrika counter -->[\s\S]*?<!-- \/Yandex\.Metrika counter -->/)[0];
+const counterPlaceholder = '<!-- preserved-metrika-counter -->';
+const templateHtml = ruHtml.replace(counterBlock, counterPlaceholder);
 
 const LOCALES = [
   {
@@ -29,7 +34,7 @@ const LOCALES = [
 
 function buildLocalizedHtml({ lang, url, ogLocale, ogAlt }) {
   const t = globalThis.KOSHORTS_I18N[lang];
-  const dom = new JSDOM(ruHtml);
+  const dom = new JSDOM(templateHtml);
   const doc = dom.window.document;
 
   doc.documentElement.setAttribute('lang', lang);
@@ -76,7 +81,7 @@ function buildLocalizedHtml({ lang, url, ogLocale, ogAlt }) {
     a.setAttribute('href', `/${slug}/?lang=${lang}`);
   });
 
-  const html = dom.serialize();
+  const html = dom.serialize().replace(counterPlaceholder, counterBlock);
   dom.window.close();
   return html;
 }
