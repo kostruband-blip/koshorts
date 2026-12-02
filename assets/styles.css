@@ -2131,3 +2131,43 @@ footer {
     padding: 22px 18px;
   }
 }
+
+/* Same-origin, free web trial */
+.free-trial { padding-top: 32px; padding-bottom: 12px; }
+.trial-card {
+  padding: clamp(20px, 4vw, 40px);
+  border: 1px solid var(--border-strong);
+  border-radius: 24px;
+  background: radial-gradient(ellipse at top right, #232848 0, transparent 65%), var(--surface);
+}
+.trial-eyebrow { color: var(--accent-2); font-weight: 600; margin: 0 0 10px; }
+.trial-card h2 { font-size: clamp(24px, 4vw, 36px); line-height: 1.2; margin: 0 0 14px; }
+.trial-muted { color: var(--muted); font-size: 14px; }
+#trial-form label { display: block; margin: 20px 0 8px; font-size: 14px; font-weight: 600; }
+.trial-input-row { display: flex; gap: 12px; }
+#trial-url {
+  flex: 1; min-width: 0; width: 100%; padding: 14px 16px;
+  border: 1px solid var(--border-strong); border-radius: 12px;
+  background: var(--bg); color: var(--text); font: inherit;
+}
+#trial-url:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; }
+#trial-submit:disabled { opacity: .65; cursor: not-allowed; }
+#trial-captcha:not(:empty) { margin-top: 16px; }
+.trial-steps { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; padding: 0; margin: 24px 0 12px; }
+.trial-steps li { padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 10px; color: var(--muted); }
+.trial-steps [aria-current="step"] { border-color: var(--accent-2); color: var(--text); background: var(--surface-3); }
+.trial-steps .is-complete { color: var(--emerald); }
+.trial-status { overflow-wrap: anywhere; }
+.trial-status p:empty { display: none; }
+.trial-error { color: var(--danger); }
+.trial-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 24px; }
+.trial-clip { min-width: 0; padding: 18px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--border); }
+.trial-clip h3 { margin: 0 0 14px; overflow-wrap: anywhere; font-size: 18px; }
+.trial-clip video { display: block; width: 100%; max-height: 480px; aspect-ratio: 9 / 16; background: #000; border-radius: 10px; margin-bottom: 16px; }
+#trial-bot a { color: var(--accent-2); text-underline-offset: 4px; }
+.free-trial [hidden] { display: none !important; }
+@media (max-width: 640px) {
+  .trial-input-row { flex-direction: column; }
+  .trial-results { grid-template-columns: 1fr; }
+  .trial-steps { gap: 8px; font-size: 13px; }
+}
