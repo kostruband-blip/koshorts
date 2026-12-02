@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import axe from 'axe-core';
@@ -13,6 +14,8 @@ const ROOT = path.resolve(__dirname, '..');
 const i18nCode = fs.readFileSync(path.join(ROOT, 'assets/i18n.js'), 'utf8');
 const legalI18nCode = fs.readFileSync(path.join(ROOT, 'assets/legal-i18n.js'), 'utf8');
 const appCode = fs.readFileSync(path.join(ROOT, 'assets/app.js'), 'utf8');
+
+const METRIKA_BLOCK = "<!-- Yandex.Metrika counter -->\n<script type=\"text/javascript\">\n   (function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};\n   m[i].l=1*new Date();k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})\n   (window, document, \"script\", \"https://mc.yandex.ru/metrika/tag.js\", \"ym\");\n   ym(114825386, \"init\", { clickmap:true, trackLinks:true, accurateTrackBounce:true, webvisor:true });\n</script>\n<noscript><div><img src=\"https://mc.yandex.ru/watch/114825386\" style=\"position:absolute; left:-9999px;\" alt=\"\" /></div></noscript>\n<!-- /Yandex.Metrika counter -->";
 
 const CYRILLIC_RE = /[А-Яа-яЁёІіЇїЄєҐґ]/;
 const RU_ONLY_LETTERS_RE = /[ыъэёЫЪЭЁ]/;
@@ -106,7 +109,7 @@ test('Static assets, OG images (og.png, og-uk.png, og-en.png at 1200x630), verce
   assert.ok(cspHeader.value.includes("script-src 'self'"), 'CSP script-src should not allow unsafe-inline');
 });
 
-test('All HTML files are free of Tailwind Play CDN, inline scripts/styles/handlers, and forbidden price-lock claims', () => {
+test('All HTML files allow only the exact Metrika inline block and reject other inline code and forbidden claims', () => {
   const htmlFiles = ['index.html', 'uk/index.html', 'en/index.html', 'privacy/index.html', 'terms/index.html'];
   const forbiddenList = [
     'ЗАМЕНИТЬ',
@@ -122,7 +125,10 @@ test('All HTML files are free of Tailwind Play CDN, inline scripts/styles/handle
   ];
 
   for (const rel of htmlFiles) {
-    const raw = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const source = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.equal(source.split(METRIKA_BLOCK).length - 1, 1, `${rel} must contain the exact counter once`);
+    assert.ok(source.indexOf(METRIKA_BLOCK) < source.indexOf('</head>'), `${rel} counter must be in head`);
+    const raw = source.replace(METRIKA_BLOCK, '');
     assert.ok(!raw.includes('@tailwindcss/browser'), `${rel} must not load @tailwindcss/browser`);
     assert.ok(!raw.includes('<style'), `${rel} must not contain inline <style>`);
     assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(raw), `${rel} must not contain inline <script>`);
@@ -140,6 +146,26 @@ test('All HTML files are free of Tailwind Play CDN, inline scripts/styles/handle
     for (const forbidden of forbiddenList) {
       assert.ok(!rawJs.includes(forbidden), `${jsRel} must not contain forbidden text: ${forbidden}`);
     }
+  }
+});
+
+test('Metrika CSP allows the exact bootstrap and pixel style without allowing arbitrary inline code', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  const csp = config.headers[0].headers.find((h) => h.key === 'Content-Security-Policy').value;
+  const directives = Object.fromEntries(csp.split(';').filter((s) => s.trim()).map((s) => {
+    const [name, ...values] = s.trim().split(/\s+/);
+    return [name, values];
+  }));
+  const hash = (text) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
+  const bootstrap = METRIKA_BLOCK.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1];
+  const pixelStyle = METRIKA_BLOCK.match(/style="([^"]*)"/)[1];
+  assert.ok(directives['script-src'].includes(hash(bootstrap)));
+  assert.ok(directives['style-src-attr'].includes(hash(pixelStyle)));
+  assert.ok(directives['style-src-attr'].includes("'unsafe-hashes'"));
+  assert.ok(!csp.includes("'unsafe-inline'"));
+  assert.ok(!csp.includes("'unsafe-eval'"));
+  for (const directive of ['script-src', 'img-src', 'connect-src']) {
+    assert.ok(directives[directive].includes('https://mc.yandex.ru'), `${directive} must allow Metrika`);
   }
 });
 
