@@ -17,10 +17,10 @@ export default async function handler(req, res) {
 
   try {
     const u = new URL(req.url, 'http://x');
-    // Standalone Vercel Node functions may expose a catch-all as a string,
-    // whereas other runtimes expose an array.
-    const rawPath = req.query?.path || '';
-    let p = Array.isArray(rawPath) ? rawPath.join('/') : String(rawPath);
+    let p = u.pathname
+      .replace(/^\/webapi\//, '')
+      .replace(/^\/api\/web\//, '')
+      .replace(/^\/api\/webproxy\//, '');
     p = (p || '').replace(/\/+$/, '');
     if (!p) p = 'config';
     const segments = p.split('/').filter(Boolean);
@@ -52,6 +52,7 @@ export default async function handler(req, res) {
     }
     const upstream = await fetch(target, opts);
     res.statusCode = upstream.status;
+    res.setHeader('x-webproxy-path', p);
     for (const name of ['content-type', 'content-disposition', 'cache-control', 'accept-ranges', 'content-range']) {
       const value = upstream.headers.get(name);
       if (value) res.setHeader(name, value);

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { Readable, Writable } from 'node:stream';
 import handler, { config, maxDuration } from '../api/webproxy/[...path].js';
 
-function request({ path = ['config'], method = 'GET', url = '/webapi/config', headers = {}, body, parsedBody } = {}) {
+function request({ path, method = 'GET', url = '/webapi/config', headers = {}, body, parsedBody } = {}) {
   const req = Readable.from(body ? [Buffer.from(body)] : []);
-  Object.assign(req, { query: { path }, method, url, headers });
+  Object.assign(req, { method, url, headers });
+  if (path !== undefined) req.query = { path };
   if (parsedBody !== undefined) req.body = parsedBody;
   return req;
 }
@@ -65,10 +66,11 @@ test('Web proxy forwards raw POST bytes, content-type, and 400 detail unchanged'
   const res = response();
   await handler(request({ path: 'submit', method: 'POST', url: '/webapi/submit', headers: { 'content-type': 'application/json' }, body }), res);
   assert.equal(res.statusCode, 400);
+  assert.equal(res.getHeader('x-webproxy-path'), 'submit');
   assert.equal(JSON.parse(res.text()).detail, 'Only YouTube links are accepted');
 });
 
-test('Web proxy supports already-parsed Node runtime bodies and string catch-all paths', async (t) => {
+test('Web proxy supports already-parsed Node runtime bodies without catch-all query', async (t) => {
   const body = { url: 'https://youtu.be/abcdefghijk', website: '' };
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
     assert.equal(url, 'http://92.5.17.199:8091/api/web/submit');
@@ -76,7 +78,7 @@ test('Web proxy supports already-parsed Node runtime bodies and string catch-all
     return Response.json({ ok: true, jid: 'webTEST' });
   });
   const res = response();
-  await handler(request({ path: 'submit', method: 'POST', parsedBody: body }), res);
+  await handler(request({ url: '/webapi/submit', method: 'POST', parsedBody: body }), res);
   assert.equal(JSON.parse(res.text()).jid, 'webTEST');
 });
 
@@ -119,7 +121,7 @@ test('Web proxy streams a response larger than 4.5 MB in multiple chunks', async
     }
   }), { headers: { 'content-type': 'video/mp4' } }));
   const res = response({ collect: false });
-  await handler(request({ path: ['file', 'large.mp4'] }), res);
+  await handler(request({ url: '/api/web/file/large.mp4' }), res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.bytes, 6 * 1024 * 1024);
   assert.ok(res.writes > 1);
@@ -129,7 +131,7 @@ test('Web proxy streams a response larger than 4.5 MB in multiple chunks', async
 test('Web proxy relays HEAD headers without a response body', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => new Response(null, { headers: { 'content-type': 'video/mp4', 'content-length': '6000000' } }));
   const res = response();
-  await handler(request({ method: 'HEAD', path: ['file', 'clip.mp4'] }), res);
+  await handler(request({ method: 'HEAD', url: '/api/web/file/clip.mp4' }), res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.getHeader('content-length'), '6000000');
   assert.equal(res.bytes, 0);
@@ -158,23 +160,27 @@ test('Web proxy handles upstream streaming failures without writing JSON into an
   assert.equal(res.text(), '');
 });
 
-test('Web proxy does not allow path traversal to other upstream endpoints', async (t) => {
-  const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('must not fetch'); });
+test('Web proxy ignores query.path even when it conflicts with the requested route', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(url, 'http://92.5.17.199:8091/api/web/status/webTEST');
+    return Response.json({ ok: true, status: 'queued' });
+  });
   const res = response();
-  await handler(request({ path: ['..', 'admin'] }), res);
-  assert.equal(res.statusCode, 400);
-  assert.equal(fetchMock.mock.calls.length, 0);
+  await handler(request({ path: ['..', 'admin'], url: '/webapi/status/webTEST' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.getHeader('x-webproxy-path'), 'status/webTEST');
 });
 
-for (const path of ['config', 'config/', 'config///', ['config', ''], '', [], '/']) {
-  test(`Web proxy normalizes trailing slashes and defaults an empty path to config: ${JSON.stringify(path)}`, async (t) => {
+for (const path of ['config', 'config/', 'config///', '', '/', '//', '///']) {
+  test(`Web proxy normalizes URL trailing slashes and defaults an empty path to config: ${JSON.stringify(path)}`, async (t) => {
     t.mock.method(globalThis, 'fetch', async (url) => {
       assert.equal(url, 'http://92.5.17.199:8091/api/web/config?check=slash');
       return Response.json({ ok: true });
     });
     const res = response();
-    await handler(request({ path, url: '/webapi/config/?check=slash' }), res);
+    await handler(request({ url: '/webapi/' + path + '?check=slash' }), res);
     assert.equal(res.statusCode, 200);
+    assert.equal(res.getHeader('x-webproxy-path'), 'config');
     assert.equal(JSON.parse(res.text()).ok, true);
   });
 }
@@ -184,3 +190,27 @@ test('Web API routing does not force trailing slashes before matching functions'
   const vercel = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
   assert.equal(vercel.trailingSlash, false);
 });
+
+for (const prefix of ['/webapi/', '/api/web/', '/api/webproxy/']) {
+  for (const path of ['submit', 'status/webTEST', 'file/webTEST/1.mp4']) {
+    test(`Web proxy routes ${prefix}${path} without req.query and exposes its path`, async (t) => {
+      const body = JSON.stringify({ url: 'https://youtu.be/abcdefghijk', website: '', turnstile_token: '' });
+      const method = path === 'submit' ? 'POST' : 'GET';
+      const search = path.startsWith('file/') ? '?exp=123&sig=a%2Fb%2Bc%3D' : '';
+      t.mock.method(globalThis, 'fetch', async (url, opts) => {
+        assert.equal(url, 'http://92.5.17.199:8091/api/web/' + path + search);
+        assert.equal(opts.method, method);
+        assert.equal(opts.headers['x-forwarded-for'], '203.0.113.42');
+        if (method === 'POST') assert.equal(opts.body.toString(), body);
+        return Response.json({ ok: true });
+      });
+      const req = request({ url: prefix + path + search, method, body: method === 'POST' ? body : undefined,
+        headers: { 'x-forwarded-for': '203.0.113.42', 'content-type': 'application/json' } });
+      assert.equal(req.query, undefined);
+      const res = response();
+      await handler(req, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.getHeader('x-webproxy-path'), path);
+    });
+  }
+}
