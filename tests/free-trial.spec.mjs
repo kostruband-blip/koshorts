@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test';
 
+function proxyPath(route) {
+  const url = new URL(route.request().url());
+  expect(url.pathname).toBe('/api/webproxy');
+  return url.searchParams.get('p');
+}
+
 const config = { ok: true, turnstile_site: '', clips: 2, max_min: 20, ip_limit: 2, queue_active: 0 };
 
 test('Free trial runs through phases and exposes same-origin previews and downloads on mobile', async ({ page }) => {
@@ -8,27 +14,27 @@ test('Free trial runs through phases and exposes same-origin previews and downlo
   let submissions = 0;
   let polls = 0;
   const phases = ['download', 'asr', 'plan', 'render'];
-  await page.route('**/webapi/**', async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/webapi/config') return route.fulfill({ json: config });
-    if (path === '/webapi/submit') {
+  await page.route('**/api/webproxy?*', async (route) => {
+    const path = proxyPath(route);
+    if (path === 'config') return route.fulfill({ json: config });
+    if (path === 'submit') {
       submissions += 1;
       expect(route.request().postDataJSON()).toEqual({
         url: 'https://youtu.be/aqz-KE-bpKQ', turnstile_token: '', website: ''
       });
       return route.fulfill({ json: { ok: true, jid: 'webTEST', position: 1 } });
     }
-    expect(path).toBe('/webapi/status/webTEST');
+    expect(path).toBe('status/webTEST');
     const phase = phases[polls++];
     return route.fulfill({ json: phase
       ? { ok: true, status: 'running', phase, detail: 'Backend progress', eta: 1 }
       : { ok: true, status: 'done', clips: [
-        { i: 1, title: 'First clip', url: '/api/web/file/first.mp4' },
+        { i: 1, title: 'First clip', url: 'http://92.5.17.199:8091/api/web/file/webTEST/1?exp=123&sig=a%2Fb%2Bc%3D' },
         { i: 2, title: 'Second clip', url: '/api/web/file/second.mp4' }
       ] }
     });
   });
-  await page.route('**/api/web/file/**', (route) => route.fulfill({ contentType: 'video/mp4', body: '' }));
+  await page.route('**/api/webproxy?p=file*', (route) => route.fulfill({ contentType: 'video/mp4', body: '' }));
   await page.goto('/en/');
   await expect(page.locator('#trial-submit')).toBeEnabled();
   await expect(page.locator('[name="website"]')).toBeHidden();
@@ -43,8 +49,8 @@ test('Free trial runs through phases and exposes same-origin previews and downlo
   await page.clock.fastForward(5000);
   await expect(page.locator('#trial-results video[controls]')).toHaveCount(2);
   await expect(page.locator('#trial-results a[download]')).toHaveCount(2);
-  await expect(page.locator('#trial-results video').first()).toHaveAttribute('src', '/api/web/file/first.mp4');
-  await expect(page.locator('#trial-results a').first()).toHaveAttribute('href', '/api/web/file/first.mp4');
+  await expect(page.locator('#trial-results video').first()).toHaveAttribute('src', '/api/webproxy?p=file%2FwebTEST%2F1&exp=123&sig=a%2Fb%2Bc%3D');
+  await expect(page.locator('#trial-results a').first()).toHaveAttribute('href', '/api/webproxy?p=file%2FwebTEST%2F1&exp=123&sig=a%2Fb%2Bc%3D');
   await expect(page.locator('#trial-bot a')).toHaveAttribute('href', 'https://t.me/remtex_shorts_ai_bot');
   await page.locator('[data-lang="uk"]').click();
   await expect(page.locator('#trial-results a').first()).toHaveText('Завантажити MP4');
@@ -56,8 +62,8 @@ test('Free trial runs through phases and exposes same-origin previews and downlo
 
 for (const status of [400, 429]) {
 test(`Free trial shows the backend ${status} detail and allows retry`, async ({ page }) => {
-  await page.route('**/webapi/config', (route) => route.fulfill({ json: config }));
-  await page.route('**/webapi/submit', (route) => route.fulfill({ status, json: { detail: `Backend detail ${status}` } }));
+  await page.route('**/api/webproxy?p=config', (route) => route.fulfill({ json: config }));
+  await page.route('**/api/webproxy?p=submit', (route) => route.fulfill({ status, json: { detail: `Backend detail ${status}` } }));
   await page.goto('/en/');
   await expect(page.locator('#trial-submit')).toBeEnabled();
   await page.locator('#trial-url').fill('https://example.com/video');
@@ -75,21 +81,21 @@ test('Free trial recovers from 30 seconds of blocked status requests and complet
   let finish = false;
   let submissions = 0;
   let failures = 0;
-  await page.route('**/webapi/**', async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/webapi/config') return route.fulfill({ json: config });
-    if (path === '/webapi/submit') {
+  await page.route('**/api/webproxy?*', async (route) => {
+    const path = proxyPath(route);
+    if (path === 'config') return route.fulfill({ json: config });
+    if (path === 'submit') {
       submissions += 1;
       return route.fulfill({ json: { ok: true, jid: 'webOFFLINE', position: 1 } });
     }
-    expect(path).toBe('/webapi/status/webOFFLINE');
+    expect(path).toBe('status/webOFFLINE');
     if (blocked) { failures += 1; return route.abort('internetdisconnected'); }
     return route.fulfill({ json: finish ? { ok: true, status: 'done', clips: [
       { i: 1, title: 'First', url: '/api/web/file/first.mp4' },
       { i: 2, title: 'Second', url: '/api/web/file/second.mp4' }
     ] } : { ok: true, status: 'running', phase: 'render', detail: 'Rendering' } });
   });
-  await page.route('**/api/web/file/**', (route) => route.fulfill({ contentType: 'video/mp4', body: '' }));
+  await page.route('**/api/webproxy?p=file*', (route) => route.fulfill({ contentType: 'video/mp4', body: '' }));
   await page.goto('/en/');
   await expect(page.locator('#trial-submit')).toBeEnabled();
   await page.locator('#trial-url').fill('https://youtu.be/aqz-KE-bpKQ');
@@ -121,21 +127,21 @@ test('Free trial reloads mid-render and automatically polls the saved job to don
   let finish = false;
   let submissions = 0;
   let polls = 0;
-  await page.route('**/webapi/**', (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/webapi/config') return route.fulfill({ json: config });
-    if (path === '/webapi/submit') {
+  await page.route('**/api/webproxy?*', (route) => {
+    const path = proxyPath(route);
+    if (path === 'config') return route.fulfill({ json: config });
+    if (path === 'submit') {
       submissions += 1;
       return route.fulfill({ json: { ok: true, jid: 'webRELOAD', position: 1 } });
     }
-    expect(path).toBe('/webapi/status/webRELOAD');
+    expect(path).toBe('status/webRELOAD');
     polls += 1;
     return route.fulfill({ json: finish ? { ok: true, status: 'done', clips: [
       { i: 1, title: 'First', url: '/api/web/file/first.mp4' },
       { i: 2, title: 'Second', url: '/api/web/file/second.mp4' }
     ] } : { ok: true, status: 'running', phase: 'render', detail: 'Rendering' } });
   });
-  await page.route('**/api/web/file/**', (route) => route.fulfill({ contentType: 'video/mp4', body: '' }));
+  await page.route('**/api/webproxy?p=file*', (route) => route.fulfill({ contentType: 'video/mp4', body: '' }));
   await page.goto('/en/');
   await expect(page.locator('#trial-submit')).toBeEnabled();
   await page.locator('#trial-url').fill('https://youtu.be/aqz-KE-bpKQ');

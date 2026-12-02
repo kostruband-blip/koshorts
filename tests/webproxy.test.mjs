@@ -214,3 +214,51 @@ for (const prefix of ['/webapi/', '/api/web/', '/api/webproxy/']) {
     });
   }
 }
+
+for (const path of ['config', 'submit', 'status/webQUERY', 'file/webQUERY/1']) {
+  test(`Web proxy prioritizes query p for ${path} and preserves method/body/query`, async (t) => {
+    const method = path === 'submit' ? 'POST' : 'GET';
+    const body = JSON.stringify({ url: 'https://youtu.be/abcdefghijk', website: '', turnstile_token: '' });
+    const search = '?p=' + encodeURIComponent(path) + (path.startsWith('file/') ? '&exp=123&sig=a%2Fb%2Bc%3D' : '');
+    t.mock.method(globalThis, 'fetch', async (url, opts) => {
+      assert.equal(url, 'http://92.5.17.199:8091/api/web/' + path + search);
+      assert.equal(opts.method, method);
+      assert.equal(opts.headers['x-forwarded-for'], '203.0.113.42');
+      assert.equal(opts.headers.range, 'bytes=0-3');
+      if (method === 'POST') {
+        assert.equal(opts.body.toString(), body);
+        assert.equal(opts.headers['content-type'], 'application/json');
+      }
+      return new Response('test', { headers: { 'content-type': 'application/octet-stream' } });
+    });
+    // Deliberately conflict with pathname and req.query.path: URL query p wins.
+    const res = response();
+    await handler(request({ url: '/api/webproxy' + search, path: ['wrong'], method,
+      body: method === 'POST' ? body : undefined,
+      headers: { 'x-forwarded-for': '203.0.113.42', 'content-type': 'application/json', range: 'bytes=0-3' }
+    }), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.getHeader('x-webproxy-path'), path);
+    assert.equal(res.text(), 'test');
+  });
+}
+
+test('Web proxy query p overrides a nonempty pathname and normalizes trailing slashes', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(url, 'http://92.5.17.199:8091/api/web/status/webQUERY?p=status%2FwebQUERY%2F');
+    return Response.json({ ok: true });
+  });
+  const res = response();
+  await handler(request({ url: '/webapi/config?p=status%2FwebQUERY%2F' }), res);
+  assert.equal(res.getHeader('x-webproxy-path'), 'status/webQUERY');
+});
+
+for (const path of ['../admin', 'file/./1', 'file/\\admin']) {
+  test(`Web proxy keeps rejecting unsafe query p segments: ${JSON.stringify(path)}`, async (t) => {
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Must not fetch'); });
+    const res = response();
+    await handler(request({ url: '/api/webproxy?p=' + encodeURIComponent(path) }), res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(fetchMock.mock.calls.length, 0);
+  });
+}

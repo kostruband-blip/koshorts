@@ -17,10 +17,13 @@ export default async function handler(req, res) {
 
   try {
     const u = new URL(req.url, 'http://x');
-    let p = u.pathname
-      .replace(/^\/webapi\//, '')
-      .replace(/^\/api\/web\//, '')
-      .replace(/^\/api\/webproxy\//, '');
+    let p = u.searchParams.get('p') || '';
+    if (!p) {
+      p = u.pathname
+        .replace(/^\/webapi\//, '')
+        .replace(/^\/api\/web\//, '')
+        .replace(/^\/api\/webproxy\//, '');
+    }
     p = (p || '').replace(/\/+$/, '');
     if (!p) p = 'config';
     const segments = p.split('/').filter(Boolean);
