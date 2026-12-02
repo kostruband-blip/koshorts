@@ -2155,7 +2155,19 @@ footer {
 #trial-captcha:not(:empty) { margin-top: 16px; }
 .trial-steps { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; padding: 0; margin: 24px 0 12px; }
 .trial-steps li { padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 10px; color: var(--muted); }
-.trial-steps [aria-current="step"] { border-color: var(--accent-2); color: var(--text); background: var(--surface-3); }
+.trial-steps [aria-current="step"] {
+  border-color: #6366f1;
+  color: var(--text);
+  background: var(--surface-3);
+  animation: trialPhasePulse 1.6s ease-in-out infinite;
+}
+@keyframes trialPhasePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, .5); border-color: #6366f1; }
+  50% { box-shadow: 0 0 0 6px rgba(99, 102, 241, 0); border-color: #818cf8; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trial-steps [aria-current="step"] { animation: none; }
+}
 .trial-steps .is-complete { color: var(--emerald); }
 .trial-status { overflow-wrap: anywhere; }
 .trial-status p:empty { display: none; }

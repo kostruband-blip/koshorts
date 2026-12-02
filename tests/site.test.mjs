@@ -775,3 +775,60 @@ test('Every free-trial API and media URL has a segment after the mandatory webpr
   }
   assert.ok(!trialCode.includes('/api/webproxy?'), 'The client must never use the bare catch-all parent');
 });
+
+const phaseCopy = {
+  ru: {
+    active: ['Скачиваю', 'Распознаю речь', 'Ищу моменты', 'Монтирую'],
+    complete: ['Скачано', 'Речь распознана', 'Моменты найдены', 'Клипы готовы']
+  },
+  en: {
+    active: ['Downloading', 'Transcribing', 'Finding moments', 'Rendering'],
+    complete: ['Downloaded', 'Transcribed', 'Moments found', 'Clips ready']
+  },
+  uk: {
+    active: ['Завантажую', 'Розпізнаю мовлення', 'Шукаю моменти', 'Монтую'],
+    complete: ['Завантажено', 'Мовлення розпізнано', 'Моменти знайдено', 'Кліпи готові']
+  }
+};
+
+for (const lang of ['ru', 'en', 'uk']) {
+  test(`Free trial phase labels use process/result forms in ${lang} without changing polling`, async () => {
+    let phase = 0;
+    const phases = ['download', 'asr', 'plan', 'render'];
+    const page = bootTrial(() => ({ data: phase < phases.length
+      ? { ok: true, status: 'running', phase: phases[phase] }
+      : finishedTrial
+    }), { savedJob: 'webPHASES' });
+    await page.flush();
+    page.window.document.querySelector(`[data-lang="${lang}"]`).click();
+    await page.flush();
+    const steps = [...page.window.document.querySelectorAll('[data-phase]')];
+    for (; phase < phases.length; phase++) {
+      if (phase > 0) await page.tick();
+      steps.forEach((step, i) => {
+        assert.equal(step.textContent, i < phase ? phaseCopy[lang].complete[i] : phaseCopy[lang].active[i]);
+        assert.equal(step.classList.contains('is-complete'), i < phase);
+        assert.equal(step.getAttribute('aria-current'), i === phase ? 'step' : null);
+      });
+    }
+    await page.tick();
+    steps.forEach((step, i) => {
+      assert.equal(step.textContent, phaseCopy[lang].complete[i]);
+      assert.equal(step.classList.contains('is-complete'), true);
+      assert.equal(step.hasAttribute('aria-current'), false);
+    });
+    assert.equal(page.timers.size, 0);
+  });
+}
+
+test('Free trial preserves completed phase labels when switching languages mid-render', async () => {
+  const page = bootTrial(() => ({ data: { ok: true, status: 'running', phase: 'render' } }), { savedJob: 'webPHASES' });
+  await page.flush();
+  for (const lang of ['ru', 'uk', 'en']) {
+    page.window.document.querySelector(`[data-lang="${lang}"]`).click();
+    await page.flush();
+    const steps = [...page.window.document.querySelectorAll('[data-phase]')];
+    assert.deepEqual(steps.map((step) => step.textContent), [...phaseCopy[lang].complete.slice(0, 3), phaseCopy[lang].active[3]]);
+    assert.equal(page.requests.length, 1, 'Language changes only redraw labels, not API calls');
+  }
+});
