@@ -76,7 +76,7 @@
     var controller = new AbortController();
     var timeout = setTimeout(function () { controller.abort(); }, 20000);
     try {
-      var response = await fetch('/webapi/' + path, Object.assign({
+      var response = await fetch('/api/webproxy?p=' + encodeURIComponent(path), Object.assign({
         cache: 'no-store', signal: controller.signal, credentials: 'same-origin'
       }, options));
       var data = await response.json();
@@ -152,16 +152,21 @@
 
   function showClips(clips) {
     if (!Array.isArray(clips) || !clips.length) throw new Error('Missing clips');
-    // Never turn an arbitrary backend value into a cross-origin or script URL.
+    // Allow the known backend or legacy same-origin URLs, but never load HTTP
+    // media directly. Previews and downloads both use the same-origin function.
     var safeClips = clips.map(function (clip) {
-      if (typeof clip.url !== 'string' || !clip.url.startsWith('/api/web/file/') || clip.url.includes('\\')) {
+      if (typeof clip.url !== 'string' || clip.url.includes('\\')) {
         throw new Error('Invalid clip URL');
       }
       var parsed = new URL(clip.url, location.origin);
-      if (parsed.origin !== location.origin || !parsed.pathname.startsWith('/api/web/file/')) {
+      if ((parsed.origin !== location.origin && parsed.origin !== 'http://92.5.17.199:8091') ||
+          !parsed.pathname.startsWith('/api/web/file/')) {
         throw new Error('Invalid clip URL');
       }
-      return clip;
+      var innerPath = parsed.pathname.slice('/api/web/'.length);
+      var proxyUrl = '/api/webproxy?p=' + encodeURIComponent(innerPath);
+      if (parsed.search) proxyUrl += '&' + parsed.search.slice(1);
+      return Object.assign({}, clip, { url: proxyUrl });
     });
     el('results').replaceChildren();
     safeClips.forEach(function (clip, index) {
