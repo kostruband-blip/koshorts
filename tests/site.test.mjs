@@ -1,3 +1,4 @@
+import './webproxy.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -482,8 +483,8 @@ const trialConfig = { ok: true, turnstile_site: '', clips: 2, max_min: 20, ip_li
 test('Free trial uses the exact same-origin rewrites and permits Turnstile in CSP', () => {
   const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
   assert.deepEqual(config.rewrites, [
-    { source: '/webapi/:path*', destination: 'http://92.5.17.199:8091/api/web/:path*' },
-    { source: '/api/web/:path*', destination: 'http://92.5.17.199:8091/api/web/:path*' }
+    { source: '/webapi/:path*', destination: '/api/webproxy/:path*' },
+    { source: '/api/web/:path*', destination: '/api/webproxy/:path*' }
   ]);
   const csp = config.headers[0].headers.find((h) => h.key === 'Content-Security-Policy').value;
   for (const directive of ['script-src', 'frame-src', 'connect-src']) {

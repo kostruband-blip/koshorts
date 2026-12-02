@@ -41,11 +41,11 @@
   "rewrites": [
     {
       "source": "/webapi/:path*",
-      "destination": "http://92.5.17.199:8091/api/web/:path*"
+      "destination": "/api/webproxy/:path*"
     },
     {
       "source": "/api/web/:path*",
-      "destination": "http://92.5.17.199:8091/api/web/:path*"
+      "destination": "/api/webproxy/:path*"
     }
   ]
 }
