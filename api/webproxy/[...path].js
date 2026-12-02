@@ -19,10 +19,11 @@ export default async function handler(req, res) {
     const u = new URL(req.url, 'http://x');
     // Standalone Vercel Node functions may expose a catch-all as a string,
     // whereas other runtimes expose an array.
-    const rawPath = req.query?.path || [];
-    const segments = (Array.isArray(rawPath) ? rawPath : [rawPath])
-      .flatMap((part) => String(part).split('/'))
-      .filter(Boolean);
+    const rawPath = req.query?.path || '';
+    let p = Array.isArray(rawPath) ? rawPath.join('/') : String(rawPath);
+    p = (p || '').replace(/\/+$/, '');
+    if (!p) p = 'config';
+    const segments = p.split('/').filter(Boolean);
     if (segments.some((part) => part === '.' || part === '..' || part.includes('\\'))) {
       res.statusCode = 400;
       res.setHeader('content-type', 'application/json');

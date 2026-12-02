@@ -165,3 +165,22 @@ test('Web proxy does not allow path traversal to other upstream endpoints', asyn
   assert.equal(res.statusCode, 400);
   assert.equal(fetchMock.mock.calls.length, 0);
 });
+
+for (const path of ['config', 'config/', 'config///', ['config', ''], '', [], '/']) {
+  test(`Web proxy normalizes trailing slashes and defaults an empty path to config: ${JSON.stringify(path)}`, async (t) => {
+    t.mock.method(globalThis, 'fetch', async (url) => {
+      assert.equal(url, 'http://92.5.17.199:8091/api/web/config?check=slash');
+      return Response.json({ ok: true });
+    });
+    const res = response();
+    await handler(request({ path, url: '/webapi/config/?check=slash' }), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(JSON.parse(res.text()).ok, true);
+  });
+}
+
+test('Web API routing does not force trailing slashes before matching functions', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const vercel = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+  assert.equal(vercel.trailingSlash, false);
+});
