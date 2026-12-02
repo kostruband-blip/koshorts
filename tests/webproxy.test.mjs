@@ -257,7 +257,7 @@ for (const path of ['../admin', 'file/./1', 'file/\\admin']) {
   test(`Web proxy keeps rejecting unsafe query p segments: ${JSON.stringify(path)}`, async (t) => {
     const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Must not fetch'); });
     const res = response();
-    await handler(request({ url: '/api/webproxy?p=' + encodeURIComponent(path) }), res);
+    await handler(request({ url: '/api/webproxy/c?p=' + encodeURIComponent(path) }), res);
     assert.equal(res.statusCode, 400);
     assert.equal(fetchMock.mock.calls.length, 0);
   });
