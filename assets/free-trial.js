@@ -52,8 +52,10 @@
     el('state').classList.toggle('trial-error', mode === 'error');
     var current = phases.indexOf(phase);
     document.querySelectorAll('[data-phase]').forEach(function (step, i) {
-      step.classList.toggle('is-complete', current > i);
-      if (current === i) step.setAttribute('aria-current', 'step');
+      var complete = mode === 'done' || current > i;
+      step.classList.toggle('is-complete', complete);
+      step.textContent = t(phases[i] + (complete ? '_complete' : ''));
+      if (current === i && !complete) step.setAttribute('aria-current', 'step');
       else step.removeAttribute('aria-current');
     });
     el('results').querySelectorAll('[data-trial-save]').forEach(function (link) {

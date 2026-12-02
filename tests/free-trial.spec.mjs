@@ -159,3 +159,30 @@ test('Free trial reloads mid-render and automatically polls the saved job to don
   await expect(page.locator('#trial-results a[download]')).toHaveCount(2);
   expect(submissions).toBe(1);
 });
+
+for (const reducedMotion of ['no-preference', 'reduce']) {
+  test(`Active phase pulses only when reduced motion is ${reducedMotion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.addInitScript(() => localStorage.setItem('koshorts-web-job', 'webPHASES'));
+    await page.route('**/api/webproxy/c?*', (route) => {
+      expect(proxyPath(route)).toBe('status/webPHASES');
+      return route.fulfill({ json: { ok: true, status: 'running', phase: 'asr' } });
+    });
+    await page.goto('/en/');
+    const active = page.locator('.trial-steps [aria-current="step"]');
+    const completed = page.locator('.trial-steps .is-complete');
+    await expect(active).toHaveText('Transcribing');
+    await expect(completed).toHaveText('Downloaded');
+    await expect(active).toHaveCSS('animation-name', reducedMotion === 'reduce' ? 'none' : 'trialPhasePulse');
+    if (reducedMotion !== 'reduce') {
+      await expect(active).toHaveCSS('animation-duration', '1.6s');
+      await expect(active).toHaveCSS('animation-iteration-count', 'infinite');
+    } else {
+      await expect(active).toHaveCSS('border-top-color', 'rgb(99, 102, 241)');
+    }
+    await expect(completed).toHaveCSS('animation-name', 'none');
+    await expect(completed).toHaveCSS('color', 'rgb(52, 211, 153)');
+    await expect(page.locator('[data-phase="plan"]')).toHaveText('Finding moments');
+    await expect(page.locator('[data-phase="plan"]')).toHaveCSS('animation-name', 'none');
+  });
+}

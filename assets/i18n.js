@@ -1,5 +1,9 @@
 globalThis.KOSHORTS_I18N = {
   ru: {
+    trial_download_complete: "Скачано",
+    trial_asr_complete: "Речь распознана",
+    trial_plan_complete: "Моменты найдены",
+    trial_render_complete: "Клипы готовы",
     trial_eyebrow: "Попробовать бесплатно · Прямо на сайте",
     trial_title: "Бесплатно: 2 Shorts из вашего YouTube-видео",
     trial_limits: "Только YouTube · Видео до 20 минут · 2 видео в сутки на посетителя",
@@ -250,6 +254,10 @@ globalThis.KOSHORTS_I18N = {
     foot_terms: 'Условия'
   },
   uk: {
+    trial_download_complete: "Завантажено",
+    trial_asr_complete: "Мовлення розпізнано",
+    trial_plan_complete: "Моменти знайдено",
+    trial_render_complete: "Кліпи готові",
     trial_eyebrow: "Спробувати безкоштовно · Просто на сайті",
     trial_title: "Безкоштовно: 2 Shorts із вашого YouTube-відео",
     trial_limits: "Лише YouTube · Відео до 20 хвилин · 2 відео на добу на відвідувача",
@@ -500,6 +508,10 @@ globalThis.KOSHORTS_I18N = {
     foot_terms: 'Умови'
   },
   en: {
+    trial_download_complete: "Downloaded",
+    trial_asr_complete: "Transcribed",
+    trial_plan_complete: "Moments found",
+    trial_render_complete: "Clips ready",
     trial_eyebrow: "Try it free · Right here",
     trial_title: "Free: 2 Shorts from your YouTube video",
     trial_limits: "YouTube only · Videos up to 20 minutes · 2 videos per visitor per day",
@@ -509,7 +521,7 @@ globalThis.KOSHORTS_I18N = {
     trial_download: "Downloading",
     trial_asr: "Transcribing",
     trial_plan: "Finding moments",
-    trial_render: "Editing",
+    trial_render: "Rendering",
     trial_retry: "Try again",
     trial_results: "Finished clips",
     trial_bot: "Want other styles, no watermark and up to 3 clips? Open the bot",
