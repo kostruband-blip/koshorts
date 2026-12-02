@@ -15,7 +15,8 @@
   var detail = '';
   var eta = null;
   var timer = null;
-  var failures = 0;
+  var netFails = 0;
+  var polling = false;
   var paused = false;
   var storageKey = 'koshorts-web-job';
   var phases = ['download', 'asr', 'plan', 'render'];
@@ -27,10 +28,13 @@
   }
 
   function remember(value) {
-    try {
-      if (value) sessionStorage.setItem(storageKey, value);
-      else sessionStorage.removeItem(storageKey);
-    } catch (ignore) {}
+    // Keep the session copy for existing visitors and when localStorage is blocked.
+    ['localStorage', 'sessionStorage'].forEach(function (name) {
+      try {
+        if (value) window[name].setItem(storageKey, value);
+        else window[name].removeItem(storageKey);
+      } catch (ignore) {}
+    });
   }
 
   function render() {
@@ -42,8 +46,8 @@
     el('retry').hidden = mode !== 'error';
     el('results').hidden = mode !== 'done';
     el('bot').hidden = mode !== 'done';
-    el('state').textContent = mode === 'idle' ? '' : t(mode, position);
-    el('detail').textContent = detail;
+    el('state').textContent = mode === 'idle' || mode === 'reconnecting' ? '' : t(mode, position);
+    el('detail').textContent = mode === 'reconnecting' ? t('reconnecting') : detail;
     el('eta').textContent = eta == null ? '' : t('eta', eta);
     el('state').classList.toggle('trial-error', mode === 'error');
     var current = phases.indexOf(phase);
@@ -186,12 +190,13 @@
   }
 
   async function poll() {
-    if (!jid || paused) return;
+    if (!jid || paused || polling) return;
+    polling = true;
     clearTimeout(timer);
     try {
       var data = await request('status/' + encodeURIComponent(jid));
       if (paused) return;
-      failures = 0;
+      netFails = 0;
       if (!['queued', 'running', 'done', 'error'].includes(data.status)) {
         remember(''); jid = ''; fail(t('invalid')); return;
       }
@@ -213,10 +218,12 @@
     } catch (error) {
       if (paused) return;
       if (error.fromServer) { remember(''); jid = ''; fail(error.message); return; }
-      failures += 1;
-      if (failures >= 3) { fail(t('network')); return; }
-      mode = 'reconnecting'; detail = ''; eta = null; render();
-      timer = setTimeout(poll, 5000);
+      netFails += 1;
+      if (netFails >= 6) { remember(''); jid = ''; fail(t('network')); return; }
+      mode = 'reconnecting'; detail = t('reconnecting'); eta = null; render();
+      timer = setTimeout(poll, 7000);
+    } finally {
+      polling = false;
     }
   }
 
@@ -236,7 +243,7 @@
       jid = data.jid;
       remember(jid);
       position = Number.isFinite(data.position) ? data.position : 0;
-      mode = 'queued'; failures = 0; phase = ''; render();
+      mode = 'queued'; netFails = 0; phase = ''; render();
       timer = setTimeout(poll, 5000);
     } catch (error) {
       fail(error.fromServer ? error.message : t('network'));
@@ -247,7 +254,7 @@
   });
 
   el('retry').addEventListener('click', function () {
-    if (jid) { mode = 'reconnecting'; detail = ''; failures = 0; render(); poll(); }
+    if (jid) { mode = 'reconnecting'; detail = ''; netFails = 0; render(); poll(); }
     else { resetCaptcha(); loadConfig(); }
   });
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
@@ -256,7 +263,13 @@
     if (event.persisted) { paused = false; if (jid) poll(); }
   });
 
-  try { jid = sessionStorage.getItem(storageKey) || ''; } catch (ignore) {}
-  if (/^[\w-]{1,100}$/.test(jid)) { mode = 'reconnecting'; render(); poll(); }
-  else { jid = ''; loadConfig(); }
+  ['localStorage', 'sessionStorage'].some(function (name) {
+    try {
+      var saved = window[name].getItem(storageKey) || '';
+      if (/^[\w-]{1,100}$/.test(saved)) { jid = saved; return true; }
+    } catch (ignore) {}
+    return false;
+  });
+  if (jid) { remember(jid); mode = 'reconnecting'; render(); poll(); }
+  else { remember(''); loadConfig(); }
 }());
