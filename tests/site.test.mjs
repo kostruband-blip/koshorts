@@ -445,7 +445,7 @@ test('Accessibility audit (axe-core) passes with zero violations across all 5 HT
 
 const trialCode = fs.readFileSync(path.join(ROOT, 'assets/free-trial.js'), 'utf8');
 
-function bootTrial(handler, { savedJob = '' } = {}) {
+function bootTrial(handler, { savedJob = '', savedStorage = 'sessionStorage', blockLocalStorage = false } = {}) {
   const dom = bootPage('index.html', { languages: ['en-US'] });
   const { window } = dom;
   const timers = new Map();
@@ -456,9 +456,13 @@ function bootTrial(handler, { savedJob = '' } = {}) {
   window.fetch = async (url, options) => {
     requests.push({ url, options });
     const result = await handler(url, options);
-    return { ok: (result.http || 200) < 400, json: async () => result.data };
+    return { ok: (result.http || 200) < 400, json: async () => {
+      if (result.invalidJson) throw new SyntaxError('Not JSON');
+      return result.data;
+    } };
   };
-  if (savedJob) window.sessionStorage.setItem('koshorts-web-job', savedJob);
+  if (savedJob) window[savedStorage].setItem('koshorts-web-job', savedJob);
+  if (blockLocalStorage) Object.defineProperty(window, 'localStorage', { get() { throw new Error('Storage blocked'); } });
   window.eval(trialCode);
   const flush = () => new Promise((resolve) => setImmediate(resolve));
   return {
@@ -468,9 +472,9 @@ function bootTrial(handler, { savedJob = '' } = {}) {
       window.document.getElementById('trial-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
       await flush();
     },
-    tick: async () => {
-      const timer = [...timers].find(([, value]) => value.ms === 5000);
-      assert.ok(timer, 'a five-second polling timer must exist');
+    tick: async (ms = 5000) => {
+      const timer = [...timers].find(([, value]) => value.ms === ms);
+      assert.ok(timer, `a ${ms}ms polling timer must exist`);
       timers.delete(timer[0]);
       await timer[1].fn();
       await flush();
@@ -596,4 +600,130 @@ test('Free trial mounts Turnstile only when configured, requires its token and s
   await page.submit();
   assert.equal(JSON.parse(page.requests.find((r) => r.url === '/webapi/submit').options.body).turnstile_token, 'fresh-token');
   assert.equal(resets, 1);
+});
+
+const finishedTrial = { ok: true, status: 'done', clips: [
+  { i: 1, title: 'First', url: '/api/web/file/one.mp4' },
+  { i: 2, title: 'Second', url: '/api/web/file/two.mp4' }
+] };
+
+test('Free trial tolerates five consecutive network/abort/JSON failures, retains jid and completes', async () => {
+  let polls = 0;
+  const page = bootTrial((url) => {
+    if (url === '/webapi/config') return { data: trialConfig };
+    if (url === '/webapi/submit') return { data: { ok: true, jid: 'webRESILIENT', position: 1 } };
+    assert.equal(url, '/webapi/status/webRESILIENT');
+    polls += 1;
+    if (polls === 1) return { data: { ok: true, status: 'running', phase: 'render' } };
+    if (polls === 3) throw new DOMException('Timed out', 'AbortError');
+    if (polls === 4 || polls === 6) return { invalidJson: true };
+    if (polls < 7) throw new TypeError('Network down');
+    return { data: finishedTrial };
+  });
+  await page.flush();
+  await page.submit();
+  await page.tick();
+  for (let i = 0; i < 5; i++) {
+    await page.tick(i === 0 ? 5000 : 7000);
+    assert.equal(page.window.localStorage.getItem('koshorts-web-job'), 'webRESILIENT');
+    assert.equal(page.window.document.getElementById('trial-retry').hidden, true);
+    assert.equal(page.window.document.getElementById('trial-detail').textContent, 'Reconnecting…');
+    assert.equal(page.window.document.getElementById('trial-progress').hidden, false);
+  }
+  await page.tick(7000);
+  assert.equal(page.window.document.querySelectorAll('#trial-results a[download]').length, 2);
+  assert.equal(page.window.localStorage.getItem('koshorts-web-job'), null);
+  assert.equal(page.window.sessionStorage.getItem('koshorts-web-job'), null);
+  assert.equal(page.timers.size, 0);
+});
+
+test('Free trial stops and clears both stored copies only on the sixth consecutive network failure', async () => {
+  let polls = 0;
+  const page = bootTrial(() => { polls += 1; throw new TypeError('Offline'); }, { savedJob: 'webSAVED', savedStorage: 'localStorage' });
+  await page.flush();
+  for (let i = 1; i < 6; i++) {
+    assert.equal(page.window.localStorage.getItem('koshorts-web-job'), 'webSAVED');
+    assert.equal(page.window.document.getElementById('trial-retry').hidden, true);
+    await page.tick(7000);
+  }
+  assert.equal(polls, 6);
+  assert.equal(page.window.document.getElementById('trial-retry').hidden, false);
+  assert.equal(page.window.localStorage.getItem('koshorts-web-job'), null);
+  assert.equal(page.window.sessionStorage.getItem('koshorts-web-job'), null);
+  assert.equal(page.timers.size, 0);
+});
+
+test('Free trial resets the consecutive failure budget after every successful poll', async () => {
+  let polls = 0;
+  const page = bootTrial(() => {
+    polls += 1;
+    if (polls === 6) return { data: { ok: true, status: 'running', phase: 'render' } };
+    if (polls === 12) return { data: finishedTrial };
+    throw new TypeError('Intermittent network');
+  }, { savedJob: 'webSAVED' });
+  await page.flush();
+  for (let i = 0; i < 5; i++) await page.tick(7000);
+  await page.tick(5000);
+  for (let i = 0; i < 5; i++) await page.tick(7000);
+  assert.equal(polls, 12);
+  assert.equal(page.window.document.getElementById('trial-results').hidden, false);
+  assert.equal(page.timers.size, 0);
+});
+
+for (const http of [200, 400, 429]) {
+  test(`Free trial does not retry a semantic server error (HTTP ${http}, ok:false)`, async () => {
+    const page = bootTrial(() => ({ http, data: { ok: false, detail: 'Backend rejected job' } }), { savedJob: 'webSAVED', savedStorage: 'localStorage' });
+    await page.flush();
+    assert.equal(page.requests.length, 1);
+    assert.equal(page.window.document.getElementById('trial-detail').textContent, 'Backend rejected job');
+    assert.equal(page.window.localStorage.getItem('koshorts-web-job'), null);
+    assert.equal(page.window.sessionStorage.getItem('koshorts-web-job'), null);
+    assert.equal(page.timers.size, 0);
+  });
+}
+
+test('Free trial reload automatically resumes a localStorage job mid-render and reaches done without another submit', async () => {
+  const before = bootTrial((url) => {
+    if (url === '/webapi/config') return { data: trialConfig };
+    if (url === '/webapi/submit') return { data: { ok: true, jid: 'webRELOAD', position: 1 } };
+    return { data: { ok: true, status: 'running', phase: 'render' } };
+  });
+  await before.flush(); await before.submit(); await before.tick();
+  const savedJob = before.window.localStorage.getItem('koshorts-web-job');
+  before.window.dispatchEvent(new before.window.Event('pagehide'));
+  let polls = 0;
+  const after = bootTrial((url) => {
+    assert.equal(url, '/webapi/status/webRELOAD');
+    polls += 1;
+    return { data: polls === 1 ? { ok: true, status: 'running', phase: 'render' } : finishedTrial };
+  }, { savedJob, savedStorage: 'localStorage' });
+  await after.flush();
+  assert.equal(after.window.document.querySelector('[aria-current="step"]').getAttribute('data-phase'), 'render');
+  await after.tick();
+  assert.equal(after.window.document.getElementById('trial-results').hidden, false);
+  assert.equal(after.window.localStorage.getItem('koshorts-web-job'), null);
+  assert.equal(after.requests.length, 2);
+});
+
+test('Free trial migrates legacy sessionStorage jobs and works with localStorage blocked', async () => {
+  for (const blockLocalStorage of [false, true]) {
+    const page = bootTrial(() => ({ data: { ok: true, status: 'running', phase: 'render' } }), { savedJob: 'webLEGACY', blockLocalStorage });
+    await page.flush();
+    assert.equal(page.requests[0].url, '/webapi/status/webLEGACY');
+    assert.equal(page.window.sessionStorage.getItem('koshorts-web-job'), 'webLEGACY');
+    if (!blockLocalStorage) assert.equal(page.window.localStorage.getItem('koshorts-web-job'), 'webLEGACY');
+  }
+});
+
+test('Free trial avoids overlapping polls on back/forward restore while a request is pending', async () => {
+  let resolve;
+  const pending = new Promise((done) => { resolve = done; });
+  const page = bootTrial(() => pending, { savedJob: 'webSAVED' });
+  await page.flush();
+  page.window.dispatchEvent(new page.window.Event('pagehide'));
+  page.window.dispatchEvent(new page.window.PageTransitionEvent('pageshow', { persisted: true }));
+  assert.equal(page.requests.length, 1);
+  resolve({ data: { ok: true, status: 'running', phase: 'render' } });
+  await page.flush();
+  assert.equal([...page.timers.values()].filter((timer) => timer.ms === 5000).length, 1);
 });

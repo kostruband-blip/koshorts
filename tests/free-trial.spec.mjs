@@ -54,15 +54,101 @@ test('Free trial runs through phases and exposes same-origin previews and downlo
   expect(submissions).toBe(1);
 });
 
-test('Free trial shows the backend 400 detail and allows retry', async ({ page }) => {
+for (const status of [400, 429]) {
+test(`Free trial shows the backend ${status} detail and allows retry`, async ({ page }) => {
   await page.route('**/webapi/config', (route) => route.fulfill({ json: config }));
-  await page.route('**/webapi/submit', (route) => route.fulfill({ status: 400, json: { detail: 'Only YouTube links are accepted' } }));
+  await page.route('**/webapi/submit', (route) => route.fulfill({ status, json: { detail: `Backend detail ${status}` } }));
   await page.goto('/en/');
   await expect(page.locator('#trial-submit')).toBeEnabled();
   await page.locator('#trial-url').fill('https://example.com/video');
   await page.locator('#trial-submit').click();
-  await expect(page.locator('#trial-detail')).toHaveText('Only YouTube links are accepted');
+  await expect(page.locator('#trial-detail')).toHaveText(`Backend detail ${status}`);
   await page.locator('#trial-retry').click();
   await expect(page.locator('#trial-submit')).toBeEnabled();
   await expect(page.locator('#trial-detail')).toBeEmpty();
+});
+}
+
+test('Free trial recovers from 30 seconds of blocked status requests and completes the same job', async ({ page }) => {
+  await page.clock.install();
+  let blocked = false;
+  let finish = false;
+  let submissions = 0;
+  let failures = 0;
+  await page.route('**/webapi/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/webapi/config') return route.fulfill({ json: config });
+    if (path === '/webapi/submit') {
+      submissions += 1;
+      return route.fulfill({ json: { ok: true, jid: 'webOFFLINE', position: 1 } });
+    }
+    expect(path).toBe('/webapi/status/webOFFLINE');
+    if (blocked) { failures += 1; return route.abort('internetdisconnected'); }
+    return route.fulfill({ json: finish ? { ok: true, status: 'done', clips: [
+      { i: 1, title: 'First', url: '/api/web/file/first.mp4' },
+      { i: 2, title: 'Second', url: '/api/web/file/second.mp4' }
+    ] } : { ok: true, status: 'running', phase: 'render', detail: 'Rendering' } });
+  });
+  await page.route('**/api/web/file/**', (route) => route.fulfill({ contentType: 'video/mp4', body: '' }));
+  await page.goto('/en/');
+  await expect(page.locator('#trial-submit')).toBeEnabled();
+  await page.locator('#trial-url').fill('https://youtu.be/aqz-KE-bpKQ');
+  await page.locator('#trial-submit').click();
+  await expect(page.locator('#trial-state')).toContainText('Queued');
+  await page.clock.fastForward(5000);
+  await expect(page.locator('#trial-detail')).toHaveText('Rendering');
+  blocked = true;
+  for (let i = 0; i < 4; i++) {
+    await page.clock.fastForward(i === 0 ? 5000 : 7000);
+    await expect.poll(() => failures).toBe(i + 1);
+    await expect(page.locator('#trial-detail')).toHaveText('Reconnecting…');
+    await expect(page.locator('#trial-retry')).toBeHidden();
+    expect(await page.evaluate(() => localStorage.getItem('koshorts-web-job'))).toBe('webOFFLINE');
+  }
+  await page.clock.fastForward(4000); // 30 seconds since status blocking began.
+  blocked = false;
+  await page.clock.fastForward(3000);
+  await expect(page.locator('#trial-detail')).toHaveText('Rendering');
+  finish = true;
+  await page.clock.fastForward(5000);
+  await expect(page.locator('#trial-results a[download]')).toHaveCount(2);
+  expect(submissions).toBe(1);
+  expect(await page.evaluate(() => localStorage.getItem('koshorts-web-job'))).toBeNull();
+});
+
+test('Free trial reloads mid-render and automatically polls the saved job to done', async ({ page }) => {
+  await page.clock.install();
+  let finish = false;
+  let submissions = 0;
+  let polls = 0;
+  await page.route('**/webapi/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/webapi/config') return route.fulfill({ json: config });
+    if (path === '/webapi/submit') {
+      submissions += 1;
+      return route.fulfill({ json: { ok: true, jid: 'webRELOAD', position: 1 } });
+    }
+    expect(path).toBe('/webapi/status/webRELOAD');
+    polls += 1;
+    return route.fulfill({ json: finish ? { ok: true, status: 'done', clips: [
+      { i: 1, title: 'First', url: '/api/web/file/first.mp4' },
+      { i: 2, title: 'Second', url: '/api/web/file/second.mp4' }
+    ] } : { ok: true, status: 'running', phase: 'render', detail: 'Rendering' } });
+  });
+  await page.route('**/api/web/file/**', (route) => route.fulfill({ contentType: 'video/mp4', body: '' }));
+  await page.goto('/en/');
+  await expect(page.locator('#trial-submit')).toBeEnabled();
+  await page.locator('#trial-url').fill('https://youtu.be/aqz-KE-bpKQ');
+  await page.locator('#trial-submit').click();
+  await expect(page.locator('#trial-state')).toContainText('Queued');
+  await page.clock.fastForward(5000);
+  await expect(page.locator('[aria-current="step"]')).toHaveAttribute('data-phase', 'render');
+  expect(polls).toBe(1);
+  await page.reload();
+  await expect(page.locator('#trial-detail')).toHaveText('Rendering');
+  expect(polls).toBe(2);
+  finish = true;
+  await page.clock.fastForward(5000);
+  await expect(page.locator('#trial-results a[download]')).toHaveCount(2);
+  expect(submissions).toBe(1);
 });
