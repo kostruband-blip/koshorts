@@ -1,0 +1,167 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable, Writable } from 'node:stream';
+import handler, { config, maxDuration } from '../api/webproxy/[...path].js';
+
+function request({ path = ['config'], method = 'GET', url = '/webapi/config', headers = {}, body, parsedBody } = {}) {
+  const req = Readable.from(body ? [Buffer.from(body)] : []);
+  Object.assign(req, { query: { path }, method, url, headers });
+  if (parsedBody !== undefined) req.body = parsedBody;
+  return req;
+}
+
+function response({ collect = true } = {}) {
+  const chunks = [];
+  const headers = new Map();
+  const res = new Writable({
+    write(chunk, encoding, next) {
+      res.headersSent = true;
+      res.bytes += chunk.length;
+      res.writes += 1;
+      if (collect) chunks.push(Buffer.from(chunk));
+      next();
+    }
+  });
+  res.bytes = 0;
+  res.writes = 0;
+  res.headersSent = false;
+  res.setHeader = (name, value) => headers.set(name.toLowerCase(), value);
+  res.getHeader = (name) => headers.get(name.toLowerCase());
+  res.removeHeader = (name) => headers.delete(name.toLowerCase());
+  res.text = () => Buffer.concat(chunks).toString();
+  return res;
+}
+
+test('Web proxy uses a 60-second deadline and unbuffered responses', () => {
+  assert.equal(maxDuration, 60);
+  assert.equal(config.api.responseLimit, false);
+  assert.equal(config.api.bodyParser, false);
+});
+
+test('Web proxy preserves config JSON and forwards the visitor IP instead of the function IP', async (t) => {
+  const json = { ok: true, turnstile_site: '', clips: 2, max_min: 20, ip_limit: 2, queue_active: 0 };
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(url, 'http://92.5.17.199:8091/api/web/config');
+    assert.equal(opts.method, 'GET');
+    assert.equal(opts.headers['x-forwarded-for'], '203.0.113.42');
+    assert.ok(opts.signal instanceof AbortSignal);
+    return Response.json(json);
+  });
+  const res = response();
+  await handler(request({ headers: { 'x-forwarded-for': '203.0.113.42' } }), res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(JSON.parse(res.text()), json);
+});
+
+test('Web proxy forwards raw POST bytes, content-type, and 400 detail unchanged', async (t) => {
+  const body = JSON.stringify({ url: 'https://example.com/video', turnstile_token: '', website: '' });
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(url, 'http://92.5.17.199:8091/api/web/submit');
+    assert.equal(opts.method, 'POST');
+    assert.equal(opts.body.toString(), body);
+    assert.equal(opts.headers['content-type'], 'application/json');
+    return Response.json({ detail: 'Only YouTube links are accepted' }, { status: 400 });
+  });
+  const res = response();
+  await handler(request({ path: 'submit', method: 'POST', url: '/webapi/submit', headers: { 'content-type': 'application/json' }, body }), res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(JSON.parse(res.text()).detail, 'Only YouTube links are accepted');
+});
+
+test('Web proxy supports already-parsed Node runtime bodies and string catch-all paths', async (t) => {
+  const body = { url: 'https://youtu.be/abcdefghijk', website: '' };
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(url, 'http://92.5.17.199:8091/api/web/submit');
+    assert.deepEqual(JSON.parse(opts.body), body);
+    return Response.json({ ok: true, jid: 'webTEST' });
+  });
+  const res = response();
+  await handler(request({ path: 'submit', method: 'POST', parsedBody: body }), res);
+  assert.equal(JSON.parse(res.text()).jid, 'webTEST');
+});
+
+test('Web proxy preserves signed query parameters and Range headers for video seeking', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(url, 'http://92.5.17.199:8091/api/web/file/webTEST/1.mp4?exp=123&sig=a%2Fb%2Bc%3D');
+    assert.equal(opts.headers.range, 'bytes=0-3');
+    assert.equal(opts.headers['if-range'], 'some-validator');
+    assert.equal(opts.headers['x-forwarded-for'], '203.0.113.42, 198.51.100.2');
+    return new Response(Buffer.from('MP4!'), {
+      status: 206,
+      headers: {
+        'content-type': 'video/mp4', 'content-disposition': 'attachment; filename="clip.mp4"',
+        'cache-control': 'private', 'accept-ranges': 'bytes', 'content-range': 'bytes 0-3/6000000', 'content-length': '4'
+      }
+    });
+  });
+  const res = response();
+  await handler(request({
+    path: 'file/webTEST/1.mp4', url: '/api/web/file/webTEST/1.mp4?exp=123&sig=a%2Fb%2Bc%3D',
+    headers: { range: 'bytes=0-3', 'if-range': 'some-validator', 'x-forwarded-for': '203.0.113.42, 198.51.100.2' }
+  }), res);
+  assert.equal(res.statusCode, 206);
+  assert.equal(res.getHeader('content-type'), 'video/mp4');
+  assert.equal(res.getHeader('content-disposition'), 'attachment; filename="clip.mp4"');
+  assert.equal(res.getHeader('content-range'), 'bytes 0-3/6000000');
+  assert.equal(res.getHeader('accept-ranges'), 'bytes');
+  assert.equal(res.getHeader('cache-control'), 'private');
+  assert.equal(res.getHeader('content-length'), '4');
+  assert.equal(res.text(), 'MP4!');
+});
+
+test('Web proxy streams a response larger than 4.5 MB in multiple chunks', async (t) => {
+  const chunk = new Uint8Array(1024 * 1024);
+  let count = 0;
+  t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+    pull(controller) {
+      if (count++ < 6) controller.enqueue(chunk);
+      else controller.close();
+    }
+  }), { headers: { 'content-type': 'video/mp4' } }));
+  const res = response({ collect: false });
+  await handler(request({ path: ['file', 'large.mp4'] }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.bytes, 6 * 1024 * 1024);
+  assert.ok(res.writes > 1);
+  assert.equal(res.writableFinished, true);
+});
+
+test('Web proxy relays HEAD headers without a response body', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { headers: { 'content-type': 'video/mp4', 'content-length': '6000000' } }));
+  const res = response();
+  await handler(request({ method: 'HEAD', path: ['file', 'clip.mp4'] }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.getHeader('content-length'), '6000000');
+  assert.equal(res.bytes, 0);
+});
+
+test('Web proxy returns JSON 502 for network failures without logging secrets', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('private upstream URL and secret'); });
+  const log = t.mock.method(console, 'error', () => {});
+  const res = response();
+  await handler(request(), res);
+  assert.equal(res.statusCode, 502);
+  assert.deepEqual(JSON.parse(res.text()), {
+    ok: false, error: 'proxy_down', detail: 'Сервер временно недоступен, попробуйте позже.'
+  });
+  assert.ok(!JSON.stringify(log.mock.calls).includes('private upstream'));
+});
+
+test('Web proxy handles upstream streaming failures without writing JSON into an MP4', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+    start(controller) { controller.error(new Error('Stream failed')); }
+  })));
+  t.mock.method(console, 'error', () => {});
+  const res = response();
+  await assert.doesNotReject(handler(request(), res));
+  assert.equal(res.destroyed, true);
+  assert.equal(res.text(), '');
+});
+
+test('Web proxy does not allow path traversal to other upstream endpoints', async (t) => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('must not fetch'); });
+  const res = response();
+  await handler(request({ path: ['..', 'admin'] }), res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(fetchMock.mock.calls.length, 0);
+});
