@@ -65,3 +65,34 @@ test('English route /en/ renders zero Cyrillic and passes full WCAG AA axe-core 
     .analyze();
   expect(accessibilityScanResults.violations).toEqual([]);
 });
+
+for (const [lang, label] of [
+  ['ru', 'Забрать обработку 10 видео'],
+  ['uk', 'Забрати обробку 10 відео'],
+  ['en', 'Get 10 videos processed']
+]) {
+  test(`Header processing CTA fits mobile navigation in ${lang}`, async ({ page }) => {
+    await page.goto('/?lang=' + lang);
+    await expect(page.locator('header [data-i18n="nav_cta"]')).toHaveText(label);
+    for (const width of [320, 375, 639, 640, 768]) {
+      await page.setViewportSize({ width, height: 812 });
+      const header = page.locator('header.site');
+      const button = header.locator('a.btn');
+      await expect(button).toBeVisible();
+      if (width < 640) {
+        await expect(header.locator('.cta-short')).toBeVisible();
+        await expect(header.locator('.cta-long')).toBeHidden();
+      } else {
+        await expect(header.locator('.cta-long')).toBeVisible();
+      }
+      const box = await button.boundingBox();
+      const headerBox = await header.boundingBox();
+      const languages = await header.locator('.lang').boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(languages.x + languages.width);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(box.y).toBeGreaterThanOrEqual(headerBox.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(headerBox.y + headerBox.height);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  });
+}
