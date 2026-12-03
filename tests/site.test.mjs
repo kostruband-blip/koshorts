@@ -957,11 +957,11 @@ for (const lang of ['ru', 'en', 'uk']) {
     assert.equal(step('download').textContent, keys.trial_download_complete + ' · ' + short(16));
     assert.equal(step('asr').textContent, keys.trial_asr_complete + ' · ' + short(15));
     assert.equal(step('plan').textContent, keys.trial_plan_complete + ' · ' + short(40));
-    assert.equal(step('render').querySelector('.trial-timing').textContent, '… ' + long(3, 9));
+    assert.equal(step('render').querySelector('.trial-timing').textContent, '… ' + long(5, 38));
     const lines = [...doc.querySelectorAll('.trial-clip-timing')].map((node) => node.textContent);
     assert.deepEqual(lines, [
       keys.trial_clip_finished.replace('{i}', 1).replace('{time}', long(2, 29)),
-      keys.trial_clip_running.replace('{i}', 2).replace('{time}', short(40))
+      keys.trial_clip_running.replace('{i}', 2).replace('{time}', long(3, 9))
     ]);
     status = { ...finishedTrial, phase: 'render', phase_secs: { download: 16, asr: 15, plan: 40, render: 999 }, clip_secs: { 1: 149, 2: 177 }, elapsed: 397 };
     await page.tick();
@@ -998,3 +998,24 @@ for (const extra of [{}, { phase_secs: { download: 0 } }, { phase_now: -1, elaps
     if (!Object.keys(extra).length) assert.equal(doc.querySelectorAll('.trial-steps small').length, 0);
   });
 }
+
+test('V52 render segment clock resets per clip while the phase chip sums completed clips', async () => {
+  let status = { ok: true, status: 'running', phase: 'render', clip_secs: {}, phase_now: 220 };
+  const page = bootTrial(() => ({ data: status }), { savedJob: 'webSEGMENTCLOCK' });
+  await page.flush();
+  const doc = page.window.document;
+  doc.querySelector('[data-lang="ru"]').click(); await page.flush();
+  const chip = () => doc.querySelector('[data-phase="render"] .trial-timing').textContent;
+  assert.equal(chip(), '… 3 мин 40 с');
+  status = { ...status, clip_secs: { 1: 220 }, phase_now: 0 };
+  await page.tick();
+  assert.equal(chip(), '… 3 мин 40 с', 'The phase clock must not roll back when clip 2 starts');
+  status = { ...status, phase_now: 159 };
+  await page.tick();
+  assert.equal(chip(), '… 6 мин 19 с');
+  assert.deepEqual([...doc.querySelectorAll('.trial-clip-timing')].map((node) => node.textContent), [
+    'Клип 1 смонтирован за 3 мин 40 с',
+    'Клип 2 монтируется 2 мин 39 с… обычно ~2–3 мин'
+  ]);
+  assert.equal(doc.querySelector('[data-phase="render"] .trial-phase-hint').textContent, '~2–3 мин на клип');
+});
