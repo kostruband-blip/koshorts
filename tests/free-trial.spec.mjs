@@ -186,3 +186,47 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
     await expect(page.locator('[data-phase="plan"]')).toHaveCSS('animation-name', 'none');
   });
 }
+
+test('Clip description expands and copies via fallback when iframe Clipboard API is denied', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    localStorage.setItem('koshorts-web-job', 'webMETA');
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('NotAllowedError')) } });
+    window.copiedClipText = [];
+    document.execCommand = (command) => {
+      if (command !== 'copy') return false;
+      window.copiedClipText.push(document.querySelector('.clip-copy-fallback').value);
+      return true;
+    };
+  });
+  await page.route('**/api/webproxy/c?*', (route) => {
+    expect(proxyPath(route)).toBe('status/webMETA');
+    return route.fulfill({ json: { ok: true, status: 'done', clips: [
+      { title: 'New clip', url: '/api/web/file/webMETA/1', desc: 'Description\nSecond line', tags: ['#shorts', 'YouTube'] },
+      { title: 'Legacy clip', url: '/api/web/file/webMETA/2' }
+    ] } });
+  });
+  await page.route('**/api/webproxy/c?p=file*', (route) => route.fulfill({ contentType: 'video/mp4', body: '' }));
+  await page.goto('/en/');
+  await expect(page.locator('.clip-desc')).toHaveCount(1);
+  await page.locator('.clip-desc summary').click();
+  await expect(page.locator('.clip-desc p')).toHaveText('Description\nSecond line');
+  await expect(page.locator('.clip-tag')).toHaveText(['#shorts', '#YouTube']);
+  const description = page.locator('button[data-trial-copy-label="copyDesc"]');
+  await description.click();
+  await expect(description).toHaveText('Copied ✓');
+  await page.clock.fastForward(2000);
+  await expect(description).toHaveText('Copy description');
+  const tags = page.locator('button[data-trial-copy-label="copyTags"]');
+  await tags.click();
+  await expect(tags).toHaveText('Copied ✓');
+  expect(await page.evaluate(() => window.copiedClipText)).toEqual(['Description\nSecond line', '#shorts YouTube']);
+  await expect(page.locator('.clip-copy-fallback')).toHaveCount(0);
+  await page.locator('[data-lang="uk"]').click();
+  await expect(page.locator('.clip-desc summary')).toHaveText('Опис та теги');
+  await expect(tags).toHaveText('Скопійовано ✓');
+  await page.clock.fastForward(2000);
+  await expect(tags).toHaveText('Скопіювати теги');
+  await expect(page.locator('#trial-results video[controls]')).toHaveCount(2);
+  await expect(page.locator('#trial-results a[download]')).toHaveCount(2);
+});

@@ -2183,3 +2183,16 @@ footer {
   .trial-results { grid-template-columns: 1fr; }
   .trial-steps { gap: 8px; font-size: 13px; }
 }
+
+/* Optional v49 clip metadata */
+.clip-desc { margin: 0 0 16px; padding: 14px; border: 1px solid var(--border-strong); border-radius: 12px; }
+.clip-desc summary { cursor: pointer; color: var(--accent-2); font-weight: 600; }
+.clip-desc summary::marker { color: var(--accent-2); }
+.clip-desc summary:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 4px; border-radius: 4px; }
+.clip-desc p { margin: 14px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.clip-desc p:empty, .clip-tags:empty { display: none; }
+.clip-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.clip-tag { max-width: 100%; padding: 4px 10px; border-radius: 999px; background: rgba(99, 102, 241, .18); color: var(--accent-2); overflow-wrap: anywhere; font-size: 13px; }
+.clip-copy-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.clip-copy-actions .btn { white-space: normal; text-align: center; font-size: 13px; }
+.clip-copy-fallback { position: fixed; left: -9999px; top: 0; }

@@ -61,6 +61,10 @@
     el('results').querySelectorAll('[data-trial-save]').forEach(function (link) {
       link.textContent = t('save');
     });
+    el('results').querySelectorAll('[data-trial-copy-label]').forEach(function (node) {
+      var key = node.getAttribute('data-trial-copy-label');
+      node.textContent = t(node.getAttribute('data-copied') === 'true' ? 'copied' : key);
+    });
     el('results').querySelectorAll('[data-trial-fallback]').forEach(function (title) {
       title.textContent = t('clip', title.getAttribute('data-trial-fallback'));
     });
@@ -152,6 +156,57 @@
     }
   }
 
+  async function copyClipText(text) {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (ignore) {
+      var previous = document.activeElement;
+      var field = document.createElement('textarea');
+      field.className = 'clip-copy-fallback';
+      field.value = text;
+      field.readOnly = true;
+      field.setAttribute('aria-label', t('copyDesc'));
+      document.body.appendChild(field);
+      field.select();
+      try {
+        return Boolean(document.execCommand && document.execCommand('copy'));
+      } catch (error) {
+        return false;
+      } finally {
+        field.remove();
+        if (previous && typeof previous.focus === 'function') previous.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  function clipCopyButton(key, text) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-outline';
+    button.setAttribute('data-trial-copy-label', key);
+    button.setAttribute('aria-live', 'polite');
+    button.textContent = t(key);
+    var resetTimer = null;
+    var copying = false;
+    button.addEventListener('click', async function () {
+      if (copying) return;
+      copying = true;
+      var success = await copyClipText(text);
+      copying = false;
+      if (!success || !button.isConnected) return;
+      clearTimeout(resetTimer);
+      button.setAttribute('data-copied', 'true');
+      button.textContent = t('copied');
+      resetTimer = setTimeout(function () {
+        button.removeAttribute('data-copied');
+        button.textContent = t(key);
+      }, 2000);
+    });
+    return button;
+  }
+
   function showClips(clips) {
     if (!Array.isArray(clips) || !clips.length) throw new Error('Missing clips');
     // Allow the known backend or legacy same-origin URLs, but never load HTTP
@@ -191,7 +246,32 @@
       link.setAttribute('download', '');
       link.setAttribute('data-trial-save', '');
       link.textContent = t('save');
-      card.append(title, video, link);
+      card.append(title, video);
+      var desc = clip.desc || '';
+      var tags = Array.isArray(clip.tags) ? clip.tags : [];
+      if (desc || tags.length) {
+        var details = document.createElement('details');
+        details.className = 'clip-desc';
+        var summary = document.createElement('summary');
+        summary.setAttribute('data-trial-copy-label', 'descSummary');
+        summary.textContent = t('descSummary');
+        var description = document.createElement('p');
+        description.textContent = desc;
+        var chips = document.createElement('div');
+        chips.className = 'clip-tags';
+        tags.forEach(function (tag) {
+          var chip = document.createElement('span');
+          chip.className = 'clip-tag';
+          chip.textContent = '#' + tag.replace(/^#+/, '');
+          chips.appendChild(chip);
+        });
+        var actions = document.createElement('div');
+        actions.className = 'clip-copy-actions';
+        actions.append(clipCopyButton('copyDesc', desc), clipCopyButton('copyTags', tags.join(' ')));
+        details.append(summary, description, chips, actions);
+        card.appendChild(details);
+      }
+      card.appendChild(link);
       el('results').appendChild(card);
     });
   }

@@ -832,3 +832,108 @@ test('Free trial preserves completed phase labels when switching languages mid-r
     assert.equal(page.requests.length, 1, 'Language changes only redraw labels, not API calls');
   }
 });
+
+function metadataTrial(clip) {
+  return bootTrial(() => ({ data: { ok: true, status: 'done', clips: [
+    { title: 'Clip', url: '/api/web/file/webMETA/1', ...clip }
+  ] } }), { savedJob: 'webMETA' });
+}
+
+for (const clip of [{}, { desc: '', tags: [] }]) {
+  test(`Clip metadata stays absent for legacy/empty payload: ${JSON.stringify(clip)}`, async () => {
+    const page = metadataTrial(clip);
+    await page.flush();
+    assert.equal(page.window.document.querySelector('.clip-desc'), null);
+    assert.equal(page.window.document.querySelectorAll('video[controls]').length, 1);
+    assert.equal(page.window.document.querySelectorAll('a[download]').length, 1);
+  });
+}
+
+test('Clip metadata uses text nodes, optional fields, chip hashtags and exact clipboard payloads', async () => {
+  const desc = '<img src=x onerror=alert(1)>\nDescription';
+  const tags = ['#shorts', 'YouTube', '<script>'];
+  const page = metadataTrial({ desc, tags });
+  await page.flush();
+  const doc = page.window.document;
+  const details = doc.querySelector('.clip-desc');
+  assert.equal(details.open, false);
+  assert.equal(details.querySelector('summary').textContent, 'Description & tags');
+  assert.equal(details.querySelector('p').textContent, desc);
+  assert.deepEqual([...details.querySelectorAll('.clip-tag')].map((node) => node.textContent), ['#shorts', '#YouTube', '#<script>']);
+  assert.equal(details.querySelectorAll('img, script').length, 0);
+  assert.equal(details.previousElementSibling.tagName, 'VIDEO');
+  assert.ok(details.nextElementSibling.hasAttribute('download'));
+  const copied = [];
+  Object.defineProperty(page.window.navigator, 'clipboard', { value: { writeText: async (text) => copied.push(text) } });
+  const buttons = details.querySelectorAll('button');
+  for (let i = 0; i < buttons.length; i++) {
+    buttons[i].click();
+    await page.flush();
+    assert.equal(buttons[i].textContent, 'Copied ✓');
+    const [id, timer] = [...page.timers].find(([, timer]) => timer.ms === 2000);
+    page.timers.delete(id); timer.fn();
+    assert.equal(buttons[i].textContent, i === 0 ? 'Copy description' : 'Copy tags');
+  }
+  assert.deepEqual(copied, [desc, tags.join(' ')]);
+});
+
+for (const unavailable of [true, false]) {
+  test(`Clip clipboard fallback works when Clipboard API is ${unavailable ? 'missing' : 'rejected'}`, async () => {
+    const page = metadataTrial({ desc: 'Fallback text', tags: [] });
+    await page.flush();
+    if (!unavailable) Object.defineProperty(page.window.navigator, 'clipboard', {
+      value: { writeText: async () => { throw new Error('NotAllowedError'); } }
+    });
+    let copied;
+    page.window.document.execCommand = (command) => {
+      assert.equal(command, 'copy');
+      const field = page.window.document.querySelector('textarea.clip-copy-fallback');
+      copied = field.value;
+      assert.equal(field.selectionStart, 0);
+      assert.equal(field.selectionEnd, field.value.length);
+      return true;
+    };
+    const button = page.window.document.querySelector('.clip-desc button');
+    button.focus(); button.click(); await page.flush();
+    assert.equal(copied, 'Fallback text');
+    assert.equal(button.textContent, 'Copied ✓');
+    assert.equal(page.window.document.querySelector('textarea.clip-copy-fallback'), null);
+    assert.equal(page.window.document.activeElement, button);
+  });
+}
+
+test('Clip copy never reports success if both clipboard methods fail', async () => {
+  const page = metadataTrial({ desc: 'Text' });
+  await page.flush();
+  page.window.document.execCommand = () => false;
+  const button = page.window.document.querySelector('.clip-desc button');
+  button.click(); await page.flush();
+  assert.equal(button.textContent, 'Copy description');
+  assert.equal(page.window.document.querySelector('.clip-copy-fallback'), null);
+  assert.equal([...page.timers.values()].filter((timer) => timer.ms === 2000).length, 0);
+});
+
+for (const lang of ['ru', 'en', 'uk']) {
+  test(`Clip metadata labels and copied feedback update in ${lang}`, async () => {
+    const labels = {
+      ru: ['Описание и теги', 'Скопировать описание', 'Скопировать теги', 'Скопировано ✓'],
+      en: ['Description & tags', 'Copy description', 'Copy tags', 'Copied ✓'],
+      uk: ['Опис та теги', 'Скопіювати опис', 'Скопіювати теги', 'Скопійовано ✓']
+    };
+    const page = metadataTrial({ desc: '', tags: ['tag'] });
+    await page.flush();
+    const doc = page.window.document;
+    doc.querySelector(`[data-lang="${lang}"]`).click(); await page.flush();
+    const details = doc.querySelector('.clip-desc');
+    const buttons = details.querySelectorAll('button');
+    assert.equal(details.querySelector('summary').textContent, labels[lang][0]);
+    assert.equal(buttons[0].textContent, labels[lang][1]);
+    assert.equal(buttons[1].textContent, labels[lang][2]);
+    Object.defineProperty(page.window.navigator, 'clipboard', { value: { writeText: async () => {} } });
+    buttons[1].click(); await page.flush();
+    assert.equal(buttons[1].textContent, labels[lang][3]);
+    const [id, timer] = [...page.timers].find(([, timer]) => timer.ms === 2000);
+    page.timers.delete(id); timer.fn();
+    assert.equal(buttons[1].textContent, labels[lang][2]);
+  });
+}
