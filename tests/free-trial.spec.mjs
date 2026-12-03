@@ -241,9 +241,9 @@ test('V52 timeline remains readable on mobile and translates without losing timi
   });
   await page.goto('/en/');
   await expect(page.locator('[data-phase="download"]')).toHaveText('Downloaded · 16 s');
-  await expect(page.locator('[data-phase="render"] .trial-timing')).toHaveText('… 3 min 9 s');
+  await expect(page.locator('[data-phase="render"] .trial-timing')).toHaveText('… 5 min 38 s');
   await expect(page.locator('.trial-clip-timing')).toHaveText([
-    'Clip 1 rendered in 2 min 29 s', 'Clip 2 rendering for 40 s… usually ~2–3 min'
+    'Clip 1 rendered in 2 min 29 s', 'Clip 2 rendering for 3 min 9 s… usually ~2–3 min'
   ]);
   for (const lang of ['ru', 'uk', 'en']) {
     await page.locator(`[data-lang="${lang}"]`).click();

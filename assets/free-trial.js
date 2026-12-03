@@ -88,7 +88,7 @@
       var now = seconds(timing.phase_now);
       var next = clips.length ? Number(clips[clips.length - 1]) + 1 : 1;
       if (now !== null && next <= (config && config.clips || 2)) {
-        timingText(el('eta'), t('clip_running').replace('{i}', next).replace('{time}', formatTime(Math.max(0, now - clipTotal))), 'trial-clip-timing');
+        timingText(el('eta'), t('clip_running').replace('{i}', next).replace('{time}', formatTime(now)), 'trial-clip-timing');
       }
     }
     el('state').classList.toggle('trial-error', mode === 'error');
@@ -103,7 +103,7 @@
         if (complete && duration !== null) {
           timingText(step, ' · ' + formatTime(duration));
         } else if (!complete && current === i) {
-          if (seconds(timing.phase_now) !== null) timingText(step, '… ' + formatTime(timing.phase_now));
+          if (seconds(timing.phase_now) !== null) timingText(step, '… ' + formatTime(seconds(timing.phase_now) + (phases[i] === 'render' ? clipTotal : 0)));
           timingText(step, t('typical_' + phases[i]), 'trial-phase-hint');
         } else if (!complete) {
           timingText(step, ' · ' + t('typical_' + phases[i]));
