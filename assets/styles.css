@@ -2196,3 +2196,9 @@ footer {
 .clip-copy-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .clip-copy-actions .btn { white-space: normal; text-align: center; font-size: 13px; }
 .clip-copy-fallback { position: fixed; left: -9999px; top: 0; }
+
+/* Optional v52 timeline; no fixed widths on phase chips. */
+.trial-timing, .trial-phase-hint, .trial-clip-timing { color: var(--muted); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.trial-phase-hint { display: block; margin-top: 2px; }
+.trial-clip-timing { display: block; margin: 4px 0; }
+.trial-steps li { max-width: 100%; overflow-wrap: anywhere; }

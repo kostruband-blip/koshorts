@@ -520,7 +520,7 @@ test('Free trial submits once, shows all phases, renders safe video/download lin
     const doc = page.window.document;
     assert.equal(doc.querySelector('[aria-current="step"]').getAttribute('data-phase'), phase);
     assert.equal(doc.getElementById('trial-detail').textContent, 'Backend detail');
-    assert.equal(doc.getElementById('trial-eta').textContent, 'ETA: 1');
+    assert.equal(doc.getElementById('trial-eta').textContent, '');
   }
   await page.tick();
   const doc = page.window.document;
@@ -935,5 +935,66 @@ for (const lang of ['ru', 'en', 'uk']) {
     const [id, timer] = [...page.timers].find(([, timer]) => timer.ms === 2000);
     page.timers.delete(id); timer.fn();
     assert.equal(buttons[1].textContent, labels[lang][2]);
+  });
+}
+
+for (const lang of ['ru', 'en', 'uk']) {
+  test(`Optional v52 timeline formats phases, clip render progress and completion in ${lang}`, async () => {
+    let status = { ok: true, status: 'running', phase: 'download', phase_secs: {}, clip_secs: {}, phase_now: 0, elapsed: 0 };
+    const page = bootTrial(() => ({ data: status }), { savedJob: 'webTIMELINE' });
+    await page.flush();
+    const doc = page.window.document;
+    doc.querySelector(`[data-lang="${lang}"]`).click(); await page.flush();
+    const keys = page.window.KOSHORTS_I18N[lang];
+    const step = (phase) => doc.querySelector(`[data-phase="${phase}"]`);
+    const short = (n) => keys.trial_seconds.replace('{n}', n);
+    const long = (m, s) => keys.trial_minutes.replace('{m}', m).replace('{s}', s);
+    assert.equal(step('download').querySelector('.trial-timing').textContent, '… ' + short(0));
+    assert.equal(step('download').querySelector('.trial-phase-hint').textContent, keys.trial_typical_download);
+    assert.equal(step('render').querySelector('small').textContent, ' · ' + keys.trial_typical_render);
+    status = { ok: true, status: 'running', phase: 'render', phase_secs: { download: 16, asr: 15, plan: 40 }, clip_secs: { 1: 149 }, phase_now: 189, elapsed: 260 };
+    await page.tick();
+    assert.equal(step('download').textContent, keys.trial_download_complete + ' · ' + short(16));
+    assert.equal(step('asr').textContent, keys.trial_asr_complete + ' · ' + short(15));
+    assert.equal(step('plan').textContent, keys.trial_plan_complete + ' · ' + short(40));
+    assert.equal(step('render').querySelector('.trial-timing').textContent, '… ' + long(3, 9));
+    const lines = [...doc.querySelectorAll('.trial-clip-timing')].map((node) => node.textContent);
+    assert.deepEqual(lines, [
+      keys.trial_clip_finished.replace('{i}', 1).replace('{time}', long(2, 29)),
+      keys.trial_clip_running.replace('{i}', 2).replace('{time}', short(40))
+    ]);
+    status = { ...finishedTrial, phase: 'render', phase_secs: { download: 16, asr: 15, plan: 40, render: 999 }, clip_secs: { 1: 149, 2: 177 }, elapsed: 397 };
+    await page.tick();
+    assert.equal(step('render').textContent, keys.trial_render_complete + ' · ' + long(5, 26));
+    assert.equal(doc.querySelector('#trial-state .trial-timing').textContent, ' · ' + keys.trial_finished_in.replace('{time}', long(6, 37)));
+    assert.equal(doc.querySelectorAll('.trial-clip-timing').length, 0);
+    assert.equal(page.timers.size, 0);
+  });
+}
+
+test('Timeline remains display-only across language changes and successful polls', async () => {
+  let now = 59;
+  const page = bootTrial(() => ({ data: { ok: true, status: 'running', phase: 'render', phase_now: now, clip_secs: {} } }), { savedJob: 'webTIME' });
+  await page.flush();
+  const doc = page.window.document;
+  assert.equal(doc.querySelector('[data-phase="render"] .trial-timing').textContent, '… 59 s');
+  now = 60; await page.tick();
+  assert.equal(doc.querySelector('[data-phase="render"] .trial-timing').textContent, '… 1 min 0 s');
+  doc.querySelector('[data-lang="uk"]').click(); await page.flush();
+  assert.equal(doc.querySelector('[data-phase="render"] .trial-timing').textContent, '… 1 хв 0 с');
+  assert.equal(page.requests.length, 2);
+  assert.equal([...page.timers.values()].filter((timer) => timer.ms === 5000).length, 1);
+});
+
+for (const extra of [{}, { phase_secs: { download: 0 } }, { phase_now: -1, elapsed: 'invalid', phase_secs: { download: null }, clip_secs: { 1: -1, 2: 'bad' } }]) {
+  test(`Timeline safely renders missing/partial/invalid optional fields: ${JSON.stringify(extra)}`, async () => {
+    const page = bootTrial(() => ({ data: { ok: true, status: 'running', phase: 'asr', ...extra } }), { savedJob: 'webTIME' });
+    await page.flush();
+    const doc = page.window.document;
+    assert.equal(doc.getElementById('trial-eta').textContent, '');
+    assert.ok(!doc.querySelector('.trial-steps').textContent.includes('NaN'));
+    const download = doc.querySelector('[data-phase="download"]');
+    assert.equal(download.textContent, extra.phase_secs && extra.phase_secs.download === 0 ? 'Downloaded · 0 s' : 'Downloaded');
+    if (!Object.keys(extra).length) assert.equal(doc.querySelectorAll('.trial-steps small').length, 0);
   });
 }

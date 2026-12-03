@@ -1,5 +1,14 @@
 globalThis.KOSHORTS_I18N = {
   ru: {
+    trial_seconds: "{n} с",
+    trial_minutes: "{m} мин {s} с",
+    trial_typical_download: "~20 с",
+    trial_typical_asr: "~15 с",
+    trial_typical_plan: "~40 с",
+    trial_typical_render: "~2–3 мин на клип",
+    trial_clip_finished: "Клип {i} смонтирован за {time}",
+    trial_clip_running: "Клип {i} монтируется {time}… обычно ~2–3 мин",
+    trial_finished_in: "Готово за {time}",
     trial_descSummary: "Описание и теги",
     trial_copyDesc: "Скопировать описание",
     trial_copyTags: "Скопировать теги",
@@ -258,6 +267,15 @@ globalThis.KOSHORTS_I18N = {
     foot_terms: 'Условия'
   },
   uk: {
+    trial_seconds: "{n} с",
+    trial_minutes: "{m} хв {s} с",
+    trial_typical_download: "~20 с",
+    trial_typical_asr: "~15 с",
+    trial_typical_plan: "~40 с",
+    trial_typical_render: "~2–3 хв на кліп",
+    trial_clip_finished: "Кліп {i} змонтовано за {time}",
+    trial_clip_running: "Кліп {i} монтується {time}… зазвичай ~2–3 хв",
+    trial_finished_in: "Готово за {time}",
     trial_descSummary: "Опис та теги",
     trial_copyDesc: "Скопіювати опис",
     trial_copyTags: "Скопіювати теги",
@@ -516,6 +534,15 @@ globalThis.KOSHORTS_I18N = {
     foot_terms: 'Умови'
   },
   en: {
+    trial_seconds: "{n} s",
+    trial_minutes: "{m} min {s} s",
+    trial_typical_download: "~20 s",
+    trial_typical_asr: "~15 s",
+    trial_typical_plan: "~40 s",
+    trial_typical_render: "~2–3 min per clip",
+    trial_clip_finished: "Clip {i} rendered in {time}",
+    trial_clip_running: "Clip {i} rendering for {time}… usually ~2–3 min",
+    trial_finished_in: "Ready in {time}",
     trial_descSummary: "Description & tags",
     trial_copyDesc: "Copy description",
     trial_copyTags: "Copy tags",

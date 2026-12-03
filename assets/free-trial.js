@@ -20,6 +20,7 @@
   var paused = false;
   var storageKey = 'koshorts-web-job';
   var phases = ['download', 'asr', 'plan', 'render'];
+  var timing = null;
 
   function t(key, n) {
     var lang = document.documentElement.lang;
@@ -37,7 +38,35 @@
     });
   }
 
-  function render() {
+  function seconds(value) {
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
+  }
+
+  function formatTime(value) {
+    var total = seconds(value);
+    if (total < 60) return t('seconds', total);
+    return t('minutes').replace('{m}', Math.floor(total / 60)).replace('{s}', total % 60);
+  }
+
+  function timingText(parent, text, className) {
+    var node = document.createElement('small');
+    node.className = className || 'trial-timing';
+    node.textContent = text;
+    parent.appendChild(node);
+  }
+
+  function render(status) {
+    // Display-only snapshot; request scheduling and job state are unchanged.
+    if (status && status.ok === true && typeof status.status === 'string') timing = status;
+    if (mode === 'loading' || mode === 'submitting') timing = null;
+    var hasTiming = timing && ['phase_secs', 'clip_secs', 'phase_now', 'elapsed'].some(function (key) {
+      return Object.prototype.hasOwnProperty.call(timing, key);
+    });
+    var clips = hasTiming && timing.clip_secs && typeof timing.clip_secs === 'object'
+      ? Object.keys(timing.clip_secs).filter(function (key) {
+        return /^[1-9]\d*$/.test(key) && seconds(timing.clip_secs[key]) !== null;
+      }).sort(function (a, b) { return Number(a) - Number(b); }) : [];
+    var clipTotal = clips.reduce(function (sum, key) { return sum + seconds(timing.clip_secs[key]); }, 0);
     var active = mode === 'queued' || mode === 'running' || mode === 'reconnecting';
     form.hidden = active || mode === 'done' || Boolean(jid);
     el('submit').disabled = !config || mode !== 'idle' || Boolean(config.turnstile_site && !token);
@@ -48,13 +77,38 @@
     el('bot').hidden = mode !== 'done';
     el('state').textContent = mode === 'idle' || mode === 'reconnecting' ? '' : t(mode, position);
     el('detail').textContent = mode === 'reconnecting' ? t('reconnecting') : detail;
-    el('eta').textContent = eta == null ? '' : t('eta', eta);
+    el('eta').replaceChildren();
+    if (hasTiming && mode === 'done' && seconds(timing.elapsed) !== null) {
+      timingText(el('state'), ' · ' + t('finished_in').replace('{time}', formatTime(timing.elapsed)));
+    }
+    if (hasTiming && mode === 'running' && phase === 'render') {
+      clips.forEach(function (key) {
+        timingText(el('eta'), t('clip_finished').replace('{i}', key).replace('{time}', formatTime(timing.clip_secs[key])), 'trial-clip-timing');
+      });
+      var now = seconds(timing.phase_now);
+      var next = clips.length ? Number(clips[clips.length - 1]) + 1 : 1;
+      if (now !== null && next <= (config && config.clips || 2)) {
+        timingText(el('eta'), t('clip_running').replace('{i}', next).replace('{time}', formatTime(Math.max(0, now - clipTotal))), 'trial-clip-timing');
+      }
+    }
     el('state').classList.toggle('trial-error', mode === 'error');
     var current = phases.indexOf(phase);
     document.querySelectorAll('[data-phase]').forEach(function (step, i) {
       var complete = mode === 'done' || current > i;
       step.classList.toggle('is-complete', complete);
       step.textContent = t(phases[i] + (complete ? '_complete' : ''));
+      if (hasTiming) {
+        var duration = complete ? seconds(timing.phase_secs && timing.phase_secs[phases[i]]) : null;
+        if (complete && phases[i] === 'render' && clips.length) duration = clipTotal;
+        if (complete && duration !== null) {
+          timingText(step, ' · ' + formatTime(duration));
+        } else if (!complete && current === i) {
+          if (seconds(timing.phase_now) !== null) timingText(step, '… ' + formatTime(timing.phase_now));
+          timingText(step, t('typical_' + phases[i]), 'trial-phase-hint');
+        } else if (!complete) {
+          timingText(step, ' · ' + t('typical_' + phases[i]));
+        }
+      }
       if (current === i && !complete) step.setAttribute('aria-current', 'step');
       else step.removeAttribute('aria-current');
     });
@@ -300,7 +354,7 @@
         fail(detail || (typeof data.error === 'string' && data.error) || t('error'));
         return;
       }
-      render();
+      render(data);
       if (mode === 'queued' || mode === 'running') timer = setTimeout(poll, 5000);
     } catch (error) {
       if (paused) return;
