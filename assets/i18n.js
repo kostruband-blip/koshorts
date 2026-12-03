@@ -62,7 +62,7 @@ globalThis.KOSHORTS_I18N = {
     nav_styles: 'Стили',
     nav_compare: 'Сравнение',
     nav_pricing: 'Тарифы',
-    nav_cta: 'Забрать 10 видео',
+    nav_cta: 'Забрать обработку 10 видео',
     nav_cta_short: 'Старт',
 
     promo_badge: 'Early Adopter −22%: осталось 12 из 50 мест · Старт: 10 видео за 0 грн',
@@ -320,7 +320,7 @@ globalThis.KOSHORTS_I18N = {
     nav_styles: 'Стилі',
     nav_compare: 'Порівняння',
     nav_pricing: 'Тарифи',
-    nav_cta: 'Забрати 10 відео',
+    nav_cta: 'Забрати обробку 10 відео',
     nav_cta_short: 'Старт',
 
     promo_badge: 'Early Adopter −22%: залишилось 12 із 50 місць · Старт: 10 відео за 0 грн',
@@ -578,7 +578,7 @@ globalThis.KOSHORTS_I18N = {
     nav_styles: 'Styles',
     nav_compare: 'Compare',
     nav_pricing: 'Pricing',
-    nav_cta: 'Get 10 Free Videos',
+    nav_cta: 'Get 10 videos processed',
     nav_cta_short: 'Start',
 
     promo_badge: 'Early Adopter −22%: 12 of 50 spots left · Start with 10 free videos',
