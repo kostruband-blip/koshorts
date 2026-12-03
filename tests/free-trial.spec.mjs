@@ -230,3 +230,29 @@ test('Clip description expands and copies via fallback when iframe Clipboard API
   await expect(page.locator('#trial-results video[controls]')).toHaveCount(2);
   await expect(page.locator('#trial-results a[download]')).toHaveCount(2);
 });
+
+test('V52 timeline remains readable on mobile and translates without losing timings', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 });
+  await page.addInitScript(() => localStorage.setItem('koshorts-web-job', 'webTIMELINE'));
+  await page.route('**/api/webproxy/c?*', (route) => {
+    expect(proxyPath(route)).toBe('status/webTIMELINE');
+    return route.fulfill({ json: { ok: true, status: 'running', phase: 'render', detail: 'Rendering clip 2/2',
+      phase_secs: { download: 16, asr: 15, plan: 40 }, clip_secs: { 1: 149 }, phase_now: 189, elapsed: 260 } });
+  });
+  await page.goto('/en/');
+  await expect(page.locator('[data-phase="download"]')).toHaveText('Downloaded · 16 s');
+  await expect(page.locator('[data-phase="render"] .trial-timing')).toHaveText('… 3 min 9 s');
+  await expect(page.locator('.trial-clip-timing')).toHaveText([
+    'Clip 1 rendered in 2 min 29 s', 'Clip 2 rendering for 40 s… usually ~2–3 min'
+  ]);
+  for (const lang of ['ru', 'uk', 'en']) {
+    await page.locator(`[data-lang="${lang}"]`).click();
+    await expect(page.locator('.trial-clip-timing')).toHaveCount(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    for (const chip of await page.locator('[data-phase]').all()) {
+      const box = await chip.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(320);
+    }
+  }
+});
