@@ -1,5 +1,9 @@
 globalThis.KOSHORTS_I18N = {
   ru: {
+    trial_descSummary: "Описание и теги",
+    trial_copyDesc: "Скопировать описание",
+    trial_copyTags: "Скопировать теги",
+    trial_copied: "Скопировано ✓",
     trial_download_complete: "Скачано",
     trial_asr_complete: "Речь распознана",
     trial_plan_complete: "Моменты найдены",
@@ -254,6 +258,10 @@ globalThis.KOSHORTS_I18N = {
     foot_terms: 'Условия'
   },
   uk: {
+    trial_descSummary: "Опис та теги",
+    trial_copyDesc: "Скопіювати опис",
+    trial_copyTags: "Скопіювати теги",
+    trial_copied: "Скопійовано ✓",
     trial_download_complete: "Завантажено",
     trial_asr_complete: "Мовлення розпізнано",
     trial_plan_complete: "Моменти знайдено",
@@ -508,6 +516,10 @@ globalThis.KOSHORTS_I18N = {
     foot_terms: 'Умови'
   },
   en: {
+    trial_descSummary: "Description & tags",
+    trial_copyDesc: "Copy description",
+    trial_copyTags: "Copy tags",
+    trial_copied: "Copied ✓",
     trial_download_complete: "Downloaded",
     trial_asr_complete: "Transcribed",
     trial_plan_complete: "Moments found",
