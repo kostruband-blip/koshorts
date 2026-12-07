@@ -4,7 +4,10 @@ import { pipeline } from 'node:stream/promises';
 export const config = { api: { bodyParser: false, responseLimit: false } };
 export const maxDuration = 60;
 
-const BACKEND = 'http://92.5.17.199:8091/api/web/';
+ // Backend address comes from the environment; the fallback keeps local runs
+// and tests working without a deployment variable.
+const BACKEND = (process.env.BACKEND_URL || 'http://92.5.17.199:8091/api/web/')
+  .replace(/\/+$/, '') + '/';
 
 export default async function handler(req, res) {
   const controller = new AbortController();

@@ -262,3 +262,18 @@ for (const path of ['../admin', 'file/./1', 'file/\\admin']) {
     assert.equal(fetchMock.mock.calls.length, 0);
   });
 }
+
+test('Web proxy reads the backend base from the BACKEND_URL environment variable', async (t) => {
+  const previous = process.env.BACKEND_URL;
+  process.env.BACKEND_URL = 'http://backend.example:9999/api/web/';
+  t.after(() => { if (previous === undefined) delete process.env.BACKEND_URL; else process.env.BACKEND_URL = previous; });
+  const { default: envHandler } = await import('../api/webproxy/[...path].js?env-test');
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(url, 'http://backend.example:9999/api/web/config');
+    return Response.json({ ok: true });
+  });
+  const res = response();
+  await envHandler(request({ url: '/webapi/config' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.text()).ok, true);
+});
