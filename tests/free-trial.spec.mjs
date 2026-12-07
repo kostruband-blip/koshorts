@@ -28,7 +28,7 @@ test('Free trial runs through phases and exposes same-origin previews and downlo
     expect(path).toBe('status/webTEST');
     const phase = phases[polls++];
     return route.fulfill({ json: phase
-      ? { ok: true, status: 'running', phase, detail: 'Backend progress', eta: 1 }
+      ? { ok: true, status: 'running', phase, detail: 'Распознаю речь…', eta: 1 }
       : { ok: true, status: 'done', clips: [
         { i: 1, title: 'First clip', url: 'http://92.5.17.199:8091/api/web/file/webTEST/1?exp=123&sig=a%2Fb%2Bc%3D' },
         { i: 2, title: 'Second clip', url: '/api/web/file/second.mp4' }
@@ -45,7 +45,7 @@ test('Free trial runs through phases and exposes same-origin previews and downlo
   for (const phase of phases) {
     await page.clock.fastForward(5000);
     await expect(page.locator('[aria-current="step"]')).toHaveAttribute('data-phase', phase);
-    await expect(page.locator('#trial-detail')).toHaveText('Backend progress');
+    await expect(page.locator('#trial-detail')).toHaveText({ download: 'Downloading', asr: 'Transcribing', plan: 'Finding moments', render: 'Rendering' }[phase]);
   }
   await page.clock.fastForward(5000);
   await expect(page.locator('#trial-results video[controls]')).toHaveCount(2);

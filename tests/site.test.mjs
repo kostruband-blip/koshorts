@@ -519,7 +519,7 @@ test('Free trial submits once, shows all phases, renders safe video/download lin
     await page.tick();
     const doc = page.window.document;
     assert.equal(doc.querySelector('[aria-current="step"]').getAttribute('data-phase'), phase);
-    assert.equal(doc.getElementById('trial-detail').textContent, 'Backend detail');
+    assert.equal(doc.getElementById('trial-detail').textContent, page.window.KOSHORTS_I18N.en['trial_' + phase]);
     assert.equal(doc.getElementById('trial-eta').textContent, '');
   }
   await page.tick();
@@ -796,7 +796,7 @@ for (const lang of ['ru', 'en', 'uk']) {
     let phase = 0;
     const phases = ['download', 'asr', 'plan', 'render'];
     const page = bootTrial(() => ({ data: phase < phases.length
-      ? { ok: true, status: 'running', phase: phases[phase] }
+      ? { ok: true, status: 'running', phase: phases[phase], detail: 'Распознаю речь…' }
       : finishedTrial
     }), { savedJob: 'webPHASES' });
     await page.flush();
@@ -805,6 +805,7 @@ for (const lang of ['ru', 'en', 'uk']) {
     const steps = [...page.window.document.querySelectorAll('[data-phase]')];
     for (; phase < phases.length; phase++) {
       if (phase > 0) await page.tick();
+      assert.equal(page.window.document.getElementById('trial-detail').textContent, phaseCopy[lang].active[phase]);
       steps.forEach((step, i) => {
         assert.equal(step.textContent, i < phase ? phaseCopy[lang].complete[i] : phaseCopy[lang].active[i]);
         assert.equal(step.classList.contains('is-complete'), i < phase);
@@ -822,13 +823,14 @@ for (const lang of ['ru', 'en', 'uk']) {
 }
 
 test('Free trial preserves completed phase labels when switching languages mid-render', async () => {
-  const page = bootTrial(() => ({ data: { ok: true, status: 'running', phase: 'render' } }), { savedJob: 'webPHASES' });
+  const page = bootTrial(() => ({ data: { ok: true, status: 'running', phase: 'render', detail: 'Монтирую клип…' } }), { savedJob: 'webPHASES' });
   await page.flush();
   for (const lang of ['ru', 'uk', 'en']) {
     page.window.document.querySelector(`[data-lang="${lang}"]`).click();
     await page.flush();
     const steps = [...page.window.document.querySelectorAll('[data-phase]')];
     assert.deepEqual(steps.map((step) => step.textContent), [...phaseCopy[lang].complete.slice(0, 3), phaseCopy[lang].active[3]]);
+    assert.equal(page.window.document.getElementById('trial-detail').textContent, phaseCopy[lang].active[3]);
     assert.equal(page.requests.length, 1, 'Language changes only redraw labels, not API calls');
   }
 });
@@ -1019,3 +1021,14 @@ test('V52 render segment clock resets per clip while the phase chip sums complet
   ]);
   assert.equal(doc.querySelector('[data-phase="render"] .trial-phase-hint').textContent, '~2–3 мин на клип');
 });
+
+for (const status of ['queued', 'running', 'done']) {
+  test(`Free trial does not leak backend detail for ${status} or unknown phases`, async () => {
+    const page = bootTrial(() => ({ data: {
+      ...finishedTrial, status, phase: 'future-phase', detail: 'Серверное сообщение…'
+    } }), { savedJob: 'webDETAIL' });
+    await page.flush();
+    assert.equal(page.window.document.getElementById('trial-detail').textContent,
+      status === 'running' ? 'Processing your video' : '');
+  });
+}

@@ -76,7 +76,11 @@
     el('results').hidden = mode !== 'done';
     el('bot').hidden = mode !== 'done';
     el('state').textContent = mode === 'idle' || mode === 'reconnecting' ? '' : t(mode, position);
-    el('detail').textContent = mode === 'reconnecting' ? t('reconnecting') : detail;
+    // Backend detail is diagnostic text, not localized UI copy. Preserve it for
+    // errors only; normal progress follows the selected language on every redraw.
+    el('detail').textContent = mode === 'reconnecting' ? t('reconnecting')
+      : mode === 'running' ? t(phases.includes(phase) ? phase : 'running')
+      : mode === 'error' ? detail : '';
     el('eta').replaceChildren();
     if (hasTiming && mode === 'done' && seconds(timing.elapsed) !== null) {
       timingText(el('state'), ' · ' + t('finished_in').replace('{time}', formatTime(timing.elapsed)));
